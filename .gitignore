@@ -1,0 +1,62 @@
+# --- Entorno y secretos ---
+.env
+.env.*
+!.env.example
+.env.backup
+auth.json
+
+# --- Dependencias ---
+/vendor
+/node_modules
+
+# --- Build / assets generados ---
+/public/build
+/public/hot
+/public/storage
+
+# --- Laravel storage (contenido generado en tiempo de ejecución) ---
+/storage/*.key
+/storage/framework/cache/data/*
+/storage/framework/sessions/*
+/storage/framework/testing/*
+/storage/framework/views/*
+/storage/logs/*
+!/storage/logs/.gitkeep
+# Subidas locales de prueba (se conservan las imágenes demo del seeder)
+/storage/app/public/products/*
+/bootstrap/cache/*.php
+!/bootstrap/cache/.gitkeep
+
+# --- Pruebas / cobertura ---
+/.phpunit.cache
+/.phpunit.result.cache
+.phpunit.result.cache
+/coverage
+/htmlcov
+
+# --- Logs y caché ---
+*.log
+npm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.php-cs-fixer.cache
+.php_cs.cache
+
+# --- Empaquetados / archivos locales ---
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# --- Sistema operativo / IDE ---
+.DS_Store
+Thumbs.db
+desktop.ini
+/.fleet
+/.idea
+/.vscode
+
+# --- Homestead / otros ---
+Homestead.json
+Homestead.yaml

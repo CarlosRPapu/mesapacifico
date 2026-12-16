@@ -1,0 +1,157 @@
+@extends('layouts.app')
+@section('title','Menú')
+@section('content')
+@php($canEdit=auth()->user()->canManageMenu())
+@php($canManageStock=auth()->user()->canManageStock())
+@php($submitted=old('form_id'))
+<div class="topbar">
+    <div>
+        <div class="eyebrow">Contenido</div>
+        <h1 class="page-title">Menú</h1>
+        <div class="small muted">{{ $canManageStock ? 'Edita productos y marca agotados.' : 'Consulta la carta y el estado de los platos.' }}</div>
+    </div>@if($canManageStock || $canEdit)<div class="inline">@if($canEdit)<a class="btn btn-secondary" href="{{ route('restaurant.products.import') }}">Importar desde texto</a><a class="btn btn-secondary" href="{{ route('restaurant.promotions') }}">Promociones</a>@endif @if($canManageStock)<form method="post" action="{{ route('restaurant.products.reactivate') }}" onsubmit="return confirm('¿Reactivar todos los platos agotados y limpiar el stock del día?');">@csrf @method('PATCH')<button class="btn btn-secondary" title="Reactiva los platos agotados y deja su stock sin control">Reactivar agotados</button></form>@endif @if($canEdit)<button class="btn btn-primary" onclick="document.getElementById('newProduct').showModal()">+ Nuevo</button>@endif</div>@endif
+</div>
+@if($canEdit)<div class="inline" style="margin-bottom:12px">
+    <form method="post" action="{{ route('restaurant.categories.store') }}" class="inline" novalidate>@csrf<input type="hidden" name="form_id" value="category">@php($a=$submitted==='category')<div style="display:flex;flex-direction:column;gap:4px"><input class="input @if($a && $errors->has('name')) is-invalid @endif" name="name" value="{{ $a ? old('name') : '' }}" placeholder="Nueva categoría" required style="width:190px"@if($a && $errors->has('name')) aria-describedby="name-error-category" @endif>@includeWhen($a,'partials.field-error',['field'=>'name','id'=>'name-error-category'])</div><button class="btn btn-secondary">Crear categoría</button></form>
+</div>@endif
+<div class="tabs">@foreach($categories as $category)<span class="tab {{ $loop->first?'active':'' }}">{{ $category->name }}</span>@endforeach</div>
+@foreach($categories as $category)
+<div class="card" style="margin-bottom:12px">
+    <div class="inline" style="justify-content:space-between">
+        <h2 class="section-title">{{ $category->name }}</h2><span class="small muted">{{ $category->products->count() }} productos</span>
+    </div>
+    @forelse($category->products as $product)
+    @php($pid='edit-'.$product->id)
+    @php($a=$submitted===$pid)
+    @php($rowImage=$product->image_path ? asset('storage/'.$product->image_path) : null)
+    <div class="product-row">
+        <div class="media-frame" id="thumb-{{ $product->id }}">@if($rowImage)<img src="{{ $rowImage }}" alt="{{ $product->name }}">@endif</div>
+        <div>
+            <div class="product-name">{{ $product->name }}</div>
+            <div class="price">${{ number_format($product->price,0,',','.') }}</div>
+            <div class="small muted">{{ $product->prep_minutes }} min aprox.@if($product->stock !== null) · Stock: {{ $product->stock }}@else · Stock sin control @endif</div>
+        </div>
+        @if($canManageStock || $canEdit)
+        <div style="display:grid;gap:7px">
+            @if($canManageStock)
+            <form method="post" action="{{ route('restaurant.products.availability',$product) }}">@csrf @method('PATCH')<button class="switch {{ $product->is_available?'':'off' }}">{{ $product->is_available?'Disponible':'Agotado' }}</button></form>
+            <form method="post" action="{{ route('restaurant.products.stock',$product) }}" class="inline" style="gap:4px">@csrf @method('PATCH')<input class="input" type="number" name="stock" min="0" value="{{ $product->stock }}" placeholder="Unidades" style="width:96px"><button class="btn btn-secondary">Fijar</button></form>
+            @endif
+            @if($canEdit)
+            <button class="btn btn-secondary" type="button" data-photo-open="photo-{{ $product->id }}" data-thumb="#thumb-{{ $product->id }}">Foto rápida</button>
+            <button class="btn btn-secondary" type="button" onclick="document.getElementById('edit-{{ $product->id }}').showModal()">Editar</button>
+            @endif
+        </div>
+        @else
+        <span class="badge {{ $product->is_available?'ready':'cancelled' }}">{{ $product->is_available?'Disponible':'Agotado' }}</span>
+        @endif
+    </div>
+    @if($canEdit)
+    <dialog class="modal" id="edit-{{ $product->id }}" data-form-id="{{ $pid }}">
+        <form class="form-grid" method="post" enctype="multipart/form-data" action="{{ route('restaurant.products.update',$product) }}" novalidate>@csrf @method('PUT')<input type="hidden" name="form_id" value="{{ $pid }}"><div class="inline" style="justify-content:space-between">
+                <h3 style="margin:0">Editar producto</h3><button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">✕</button>
+            </div>
+            <label><span class="label">Nombre</span><input class="input @if($a && $errors->has('name')) is-invalid @endif" name="name" value="{{ $a ? old('name',$product->name) : $product->name }}" required @if($a && $errors->has('name')) aria-describedby="name-error-{{ $product->id }}" @endif>@includeWhen($a,'partials.field-error',['field'=>'name','id'=>'name-error-'.$product->id])</label>
+            <label><span class="label">Descripción</span><textarea class="textarea @if($a && $errors->has('description')) is-invalid @endif" name="description"@if($a && $errors->has('description')) aria-describedby="description-error-{{ $product->id }}" @endif>{{ $a ? old('description',$product->description) : $product->description }}</textarea>@includeWhen($a,'partials.field-error',['field'=>'description','id'=>'description-error-'.$product->id])</label>
+            <div class="grid" style="grid-template-columns:1fr 1fr">
+                <label><span class="label">Precio</span><input class="input @if($a && $errors->has('price')) is-invalid @endif" type="number" name="price" value="{{ $a ? old('price',$product->price) : $product->price }}" required @if($a && $errors->has('price')) aria-describedby="price-error-{{ $product->id }}" @endif>@includeWhen($a,'partials.field-error',['field'=>'price','id'=>'price-error-'.$product->id])</label>
+                <label><span class="label">Tiempo aprox. (min)</span><input class="input @if($a && $errors->has('prep_minutes')) is-invalid @endif" type="number" name="prep_minutes" value="{{ $a ? old('prep_minutes',$product->prep_minutes) : $product->prep_minutes }}" required @if($a && $errors->has('prep_minutes')) aria-describedby="prep_minutes-error-{{ $product->id }}" @endif>@includeWhen($a,'partials.field-error',['field'=>'prep_minutes','id'=>'prep_minutes-error-'.$product->id])</label>
+            </div>
+            <div class="grid" style="grid-template-columns:1fr 1fr">
+                <label><span class="label">Cantidad disponible (stock)</span><input class="input @if($a && $errors->has('stock')) is-invalid @endif" type="number" name="stock" min="0" placeholder="Sin control" value="{{ $a ? old('stock',$product->stock) : $product->stock }}" @if($a && $errors->has('stock')) aria-describedby="stock-error-{{ $product->id }}" @endif>@includeWhen($a,'partials.field-error',['field'=>'stock','id'=>'stock-error-'.$product->id])</label>
+                <label><span class="label">Estado</span><select class="select @if($a && $errors->has('available')) is-invalid @endif" name="available"@if($a && $errors->has('available')) aria-describedby="available-error-{{ $product->id }}" @endif><option value="1" @selected(($a ? old('available',$product->available ? '1' : '0') : ($product->available ? '1' : '0')) === '1')>Disponible</option><option value="0" @selected(($a ? old('available',$product->available ? '1' : '0') : ($product->available ? '1' : '0')) === '0')>Agotado</option></select>@includeWhen($a,'partials.field-error',['field'=>'available','id'=>'available-error-'.$product->id])</label>
+            </div>
+            <label><span class="label">Categoría</span><select class="select @if($a && $errors->has('category_id')) is-invalid @endif" name="category_id"@if($a && $errors->has('category_id')) aria-describedby="category_id-error-{{ $product->id }}" @endif>@foreach($categories as $c)<option value="{{ $c->id }}" @selected(($a?old('category_id',$product->category_id):$product->category_id)===$c->id)>{{ $c->name }}</option>@endforeach</select>@includeWhen($a,'partials.field-error',['field'=>'category_id','id'=>'category_id-error-'.$product->id])</label>
+            <div class="photo-field">
+                <span class="label">Foto del plato</span>
+                <div class="inline" style="align-items:flex-start">
+                    <div class="photo-preview" id="edit-preview-{{ $product->id }}">
+                        <img @if($rowImage) src="{{ $rowImage }}" @endif alt="{{ $product->name }}" @if(! $rowImage) hidden @endif data-photo-preview-img>
+                    </div>
+                    <button type="button" class="btn btn-secondary" data-photo-open="edit-photo-{{ $product->id }}" data-thumb="#thumb-{{ $product->id }}">Elegir foto</button>
+                </div>
+                @if($a && $errors->has('image'))<div class="small" style="color:#ff9aa0">{{ $errors->first('image') }}</div>@endif
+                @if($a && $errors->has('image_preset'))<div class="small" style="color:#ff9aa0">{{ $errors->first('image_preset') }}</div>@endif
+            </div>
+            <button class="btn btn-primary">Guardar cambios</button>
+            @include('restaurant.products._photo-dialog', [
+                'dialogId' => 'edit-photo-'.$product->id,
+                'fileInputName' => 'image',
+                'presetInputName' => 'image_preset',
+                'dishName' => $product->name,
+                'dishCategory' => $category->name,
+                'currentImageUrl' => $rowImage,
+                'standalone' => false,
+                'title' => 'Foto de '.$product->name,
+            ])
+        </form>
+    </dialog>
+    @include('restaurant.products._photo-dialog', [
+        'dialogId' => 'photo-'.$product->id,
+        'fileInputName' => 'image',
+        'presetInputName' => 'image_preset',
+        'dishName' => $product->name,
+        'dishCategory' => $category->name,
+        'currentImageUrl' => $rowImage,
+        'standalone' => true,
+        'action' => route('restaurant.products.photo', $product),
+        'method' => 'PATCH',
+        'title' => 'Foto de '.$product->name,
+    ])
+    @endif
+    @empty <div class="empty">No hay productos en esta categoría.</div>@endforelse
+</div>
+@endforeach
+@if($canEdit)
+@php($a=$submitted==='newProduct')
+<dialog class="modal" id="newProduct" data-form-id="newProduct">
+    <form class="form-grid" method="post" enctype="multipart/form-data" action="{{ route('restaurant.products.store') }}" novalidate>@csrf<input type="hidden" name="form_id" value="newProduct"><div class="inline" style="justify-content:space-between">
+            <h3 style="margin:0">Nuevo producto</h3><button type="button" class="btn btn-ghost" onclick="newProduct.close()">✕</button>
+        </div>
+        <label><span class="label">Nombre</span><input class="input @if($a && $errors->has('name')) is-invalid @endif" name="name" value="{{ $a ? old('name') : '' }}" required @if($a && $errors->has('name')) aria-describedby="name-error-new" @endif>@includeWhen($a,'partials.field-error',['field'=>'name','id'=>'name-error-new'])</label>
+        <label><span class="label">Descripción</span><textarea class="textarea @if($a && $errors->has('description')) is-invalid @endif" name="description"@if($a && $errors->has('description')) aria-describedby="description-error-new" @endif>{{ $a ? old('description') : '' }}</textarea>@includeWhen($a,'partials.field-error',['field'=>'description','id'=>'description-error-new'])</label>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+            <label><span class="label">Precio</span><input class="input @if($a && $errors->has('price')) is-invalid @endif" type="number" name="price" value="{{ $a ? old('price') : '' }}" min="0" required @if($a && $errors->has('price')) aria-describedby="price-error-new" @endif>@includeWhen($a,'partials.field-error',['field'=>'price','id'=>'price-error-new'])</label>
+            <label><span class="label">Tiempo aprox. (min)</span><input class="input @if($a && $errors->has('prep_minutes')) is-invalid @endif" type="number" name="prep_minutes" value="{{ $a ? old('prep_minutes','15') : '15' }}" min="1" required @if($a && $errors->has('prep_minutes')) aria-describedby="prep_minutes-error-new" @endif>@includeWhen($a,'partials.field-error',['field'=>'prep_minutes','id'=>'prep_minutes-error-new'])</label>
+        </div>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+            <label><span class="label">Cantidad disponible (stock)</span><input class="input @if($a && $errors->has('stock')) is-invalid @endif" type="number" name="stock" min="0" placeholder="Sin control" value="{{ $a ? old('stock') : '' }}" @if($a && $errors->has('stock')) aria-describedby="stock-error-new" @endif>@includeWhen($a,'partials.field-error',['field'=>'stock','id'=>'stock-error-new'])</label>
+            <label><span class="label">Estado</span><select class="select @if($a && $errors->has('available')) is-invalid @endif" name="available"@if($a && $errors->has('available')) aria-describedby="available-error-new" @endif><option value="1" @selected(($a ? old('available','1') : '1') === '1')>Disponible</option><option value="0" @selected(($a ? old('available','1') : '1') === '0')>Agotado</option></select>@includeWhen($a,'partials.field-error',['field'=>'available','id'=>'available-error-new'])</label>
+        </div>
+        <label><span class="label">Categoría</span><select class="select @if($a && $errors->has('category_id')) is-invalid @endif" name="category_id"@if($a && $errors->has('category_id')) aria-describedby="category_id-error-new" @endif><option value="">Sin categoría</option>@foreach($categories as $c)<option value="{{ $c->id }}" @selected($a ? old('category_id')===$c->id : false)>{{ $c->name }}</option>@endforeach</select>@includeWhen($a,'partials.field-error',['field'=>'category_id','id'=>'category_id-error-new'])</label>
+        <div class="photo-field">
+            <span class="label">Foto del plato</span>
+            <div class="inline" style="align-items:flex-start">
+                <div class="photo-preview" id="new-preview"><img alt="Foto del plato" hidden data-photo-preview-img></div>
+                <button type="button" class="btn btn-secondary" data-photo-open="new-photo" data-thumb="#new-preview">Elegir foto</button>
+            </div>
+            @if($a && $errors->has('image'))<div class="small" style="color:#ff9aa0">{{ $errors->first('image') }}</div>@endif
+            @if($a && $errors->has('image_preset'))<div class="small" style="color:#ff9aa0">{{ $errors->first('image_preset') }}</div>@endif
+        </div>
+        <button class="btn btn-primary">Crear producto</button>
+        @include('restaurant.products._photo-dialog', [
+            'dialogId' => 'new-photo',
+            'fileInputName' => 'image',
+            'presetInputName' => 'image_preset',
+            'dishName' => $a ? (string) old('name') : '',
+            'dishCategory' => '',
+            'currentImageUrl' => null,
+            'standalone' => false,
+            'title' => 'Foto del nuevo plato',
+        ])
+    </form>
+</dialog>
+@endif
+@endsection
+@push('scripts')
+<script src="{{ asset('js/quick-photo.js') }}?v={{ @filemtime(public_path('js/quick-photo.js')) ?: '1' }}"></script>
+@if($canEdit && $submitted)
+<script>
+(() => {
+    const submitted = @json($submitted);
+    const dialog = document.querySelector('dialog[data-form-id="'+CSS.escape(submitted)+'"]');
+    if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+})();
+</script>
+@endif
+@endpush

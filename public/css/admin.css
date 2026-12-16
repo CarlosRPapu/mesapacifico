@@ -1,0 +1,108 @@
+/* Panel root: navegación responsiva, tarjetas de negocio y utilidades. */
+.admin-shell{max-width:1120px;padding-bottom:44px}
+.admin-header{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:rgba(8,16,15,.94);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.admin-brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:-.02em}
+.admin-brand .brand-mark{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--gold),#7b6538);color:#08100f;font-weight:900}
+.admin-nav{display:flex;align-items:center;gap:6px}
+.admin-link{padding:9px 13px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--muted);font-weight:700;font-size:.86rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:7px}
+.admin-link:hover{color:var(--text)}
+.admin-link.active{background:#12231f;border-color:var(--line);color:var(--text)}
+.admin-logout{color:#ffb9bc}
+.admin-burger{display:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#12231f;color:var(--text);font-size:1.25rem;cursor:pointer;align-items:center;justify-content:center}
+.admin-burger:focus-visible,.admin-link:focus-visible{outline:3px solid rgba(223,192,122,.28);outline-offset:2px}
+
+.admin-section-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:16px}
+
+.url-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#0a1513;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}
+.url-box code{font-size:.78rem;overflow-wrap:anywhere;flex:1;min-width:0;color:#cfe9df}
+.url-box .btn,.copy-btn{padding:8px 10px;min-height:36px;font-size:.76rem}
+.copy-btn{border:1px solid var(--line);background:#172522;color:var(--text);border-radius:10px;cursor:pointer;font-weight:700}
+
+.biz-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.biz-card{background:linear-gradient(180deg,rgba(19,33,30,.98),rgba(12,24,22,.98));border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:6px;min-width:0}
+.biz-card-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:flex-start}
+.biz-card-title{flex:1 1 200px;min-width:0}
+.biz-card-head h2{font-size:1.08rem;margin:2px 0;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
+.biz-slug{font-size:.74rem;color:var(--muted)}
+.biz-meta{display:grid;gap:5px;font-size:.82rem;color:var(--muted);margin:8px 0}
+.biz-meta strong{color:var(--text)}
+.biz-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;border-top:1px solid var(--line);padding-top:12px}
+.biz-actions form{display:inline-flex}
+.biz-actions .btn{padding:8px 10px;min-height:38px;font-size:.74rem;border-radius:11px}
+.biz-review{margin-top:8px}
+.biz-review summary{cursor:pointer;color:var(--muted);font-size:.8rem;font-weight:700;padding:6px 0}
+.biz-review form{display:grid;gap:8px;margin-top:8px}
+.review-badge{display:inline-flex;align-items:center;gap:6px;font-size:.76rem;font-weight:800;padding:5px 9px;border-radius:999px;background:#1e2d29;border:1px solid var(--line);color:#b8c7c1;white-space:nowrap}
+.review-badge.on{background:#123d2a;border-color:#2f7853;color:#baf4d2}
+
+.success-panel{border-color:#2f7853}
+.success-panel h2{color:#baf4d2}
+
+.quick-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.quick-card{display:block;background:#0f1c19;border:1px solid var(--line);border-radius:16px;padding:16px;text-decoration:none;color:var(--text)}
+.quick-card strong{display:block;font-size:1rem;margin-bottom:4px}
+.quick-card span{font-size:.8rem;color:var(--muted)}
+
+@media(max-width:860px){
+ .admin-burger{display:inline-flex}
+ .admin-nav{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:8px;background:#0b1715;border-bottom:1px solid var(--line);padding:12px 16px;box-shadow:0 18px 30px rgba(0,0,0,.35)}
+ .admin-header.nav-open .admin-nav{display:flex}
+ .admin-link{text-align:left;justify-content:flex-start;padding:12px 14px;border:1px solid var(--line);background:#0f1c19}
+ .admin-link.active{background:#16302b}
+ .admin-logout{width:100%;justify-content:flex-start}
+}
+@media(max-width:520px){
+ .biz-grid{grid-template-columns:1fr}
+ .admin-shell{padding-left:12px;padding-right:12px}
+}
+
+/* Encabezado y tarjetas: sin desbordes en ningun ancho. */
+body{overflow-x:hidden}
+.admin-header{min-width:0;flex-wrap:nowrap}
+.admin-brand{flex:0 0 auto;min-width:0}
+.admin-brand>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+.admin-nav{min-width:0;flex-wrap:wrap}
+.admin-link{white-space:nowrap}
+.admin-section-head .page-title{overflow-wrap:anywhere}
+
+.biz-card{overflow:visible}
+.biz-card-tools{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:0 1 auto;min-width:0;max-width:100%}
+.biz-card-tools form{display:flex;min-width:0;max-width:100%}
+.biz-card-tools .btn{white-space:nowrap}
+.biz-card-foot{display:flex;justify-content:flex-end;margin-top:auto;padding-top:12px}
+.biz-menu{position:relative}
+.biz-menu-toggle{list-style:none;cursor:pointer;user-select:none}
+.biz-menu-toggle::-webkit-details-marker{display:none}
+.biz-menu-toggle::marker{content:""}
+.biz-menu[open] .biz-menu-toggle{background:#16302b}
+.biz-menu-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:25;display:grid;gap:2px;min-width:230px;max-width:min(300px,calc(100vw - 40px));max-height:70vh;overflow:auto;background:#0c1715;border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 18px 44px rgba(0,0,0,.5)}
+.biz-menu-panel button{text-align:left;padding:10px 12px;border-radius:10px;border:0;background:transparent;color:var(--text);font-weight:700;font-size:.84rem;cursor:pointer}
+.biz-menu-panel button:hover,.biz-menu-panel button:focus-visible{background:#16302b;outline:none}
+.biz-menu-panel button.danger{color:#ffb9bc}
+.biz-menu-panel button.danger:hover,.biz-menu-panel button.danger:focus-visible{background:#3b1c1e}
+
+/* Modales de confirmacion. */
+dialog.modal{max-height:calc(100vh - 40px);overflow:auto}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.modal-x{border:0;background:transparent;color:var(--muted);font-size:1.4rem;line-height:1;cursor:pointer;padding:4px 8px;border-radius:8px}
+.modal-x:hover,.modal-x:focus-visible{background:#16302b;color:var(--text);outline:none}
+.quick-renew{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.quick-renew form{display:inline-flex}
+
+@media(max-width:600px){
+ .biz-menu-panel{position:static;margin-top:8px;max-width:none;min-width:0;width:100%}
+ .biz-card-foot{justify-content:stretch}
+ .biz-menu,.biz-menu-toggle{width:100%}
+ .biz-card-head{flex-direction:column;align-items:stretch}
+ .biz-card-title{flex:1 1 auto}
+ .biz-card-tools{align-items:center;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;width:100%}
+ .biz-card-tools form{flex:1 1 100%}
+ .biz-card-tools .btn{width:100%;justify-content:center;font-size:.82rem}
+}
+@media(max-width:480px){
+ .url-box code{flex:1 1 100%}
+ .url-box .copy-btn,.url-box .btn{flex:1 1 0;justify-content:center}
+}
+@media(max-width:560px){
+ .admin-shell .grid{grid-template-columns:1fr!important}
+}
