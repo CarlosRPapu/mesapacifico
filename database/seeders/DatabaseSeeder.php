@@ -26,7 +26,7 @@ class DatabaseSeeder extends Seeder
             ['email' => 'admin@demo.test'],
             [
                 'name' => 'Administrador General',
-                'password' => Hash::make('Cambiar123!'),
+                'password' => Hash::make('1234'),
                 'pin_hash' => Hash::make('1234'),
                 'role' => 'superadmin',
                 'active' => true,
