@@ -90,6 +90,7 @@ class RestaurantAiContextBuilder
             ->all();
 
         $availability = $restaurant->ordersAvailability();
+        $deliveryPaused = $restaurant->deliveryPausedNow();
 
         return [
             'restaurante' => trim((string) ($business?->name ?? 'Restaurante')),
@@ -102,8 +103,9 @@ class RestaurantAiContextBuilder
             'mensaje_disponibilidad' => $availability['notice'] ?? $availability['message'],
             'proxima_apertura' => $availability['next_open'],
             'domicilio' => [
-                'pausado' => (bool) $restaurant->delivery_paused,
-                'zonas' => $zones,
+                'pausado' => $deliveryPaused,
+                'disponible' => $restaurant->deliveryAvailableNow(),
+                'zonas' => $deliveryPaused ? [] : $zones,
             ],
             'metodos_pago' => $this->paymentMethods($restaurant),
             'menu_digital' => $this->menuUrl($restaurant),
@@ -190,7 +192,7 @@ class RestaurantAiContextBuilder
         }
 
         try {
-            $path = route('public.menu', ['slug' => $slug], false);
+            $path = route('order.flow.delivery.show', ['restaurant' => $restaurant->id], false);
             $config = is_array($restaurant->whatsapp_config) ? $restaurant->whatsapp_config : [];
             $base = $this->firstConfigString($config, ['menu_url', 'public_url', 'app_url', 'menu_base_url']);
 

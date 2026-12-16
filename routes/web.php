@@ -30,6 +30,7 @@ use App\Http\Controllers\Restaurant\ZoneController;
 use App\Http\Controllers\Webhook\WhatsAppWebhookController;
 use App\Http\Controllers\Webhooks\EvolutionWebhookController;
 use App\Http\Middleware\VerifyWhatsAppWebhook;
+use App\Models\Combo;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Restaurant;
@@ -171,10 +172,20 @@ Route::get('/pedidos/delivery/{restaurant}', function (string $restaurant) {
         ->orderBy('name')
         ->get();
 
+    $combos = Combo::query()
+        ->where('restaurant_id', $restaurant->id)
+        ->where('is_active', true)
+        ->with(['items.product', 'restaurant'])
+        ->orderBy('name')
+        ->get()
+        ->filter(fn (Combo $combo) => $combo->isOrderable())
+        ->values();
+
     return view('public.delivery', [
         'restaurant' => $restaurant,
         'products' => $products,
         'zones' => $zones,
+        'combos' => $combos,
         'serviceActive' => $restaurant->isServiceActive(),
     ]);
 })->name('order.flow.delivery.show');
@@ -259,6 +270,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/zonas/{zone}', [ZoneController::class, 'update'])->name('restaurant.zones.update');
         Route::delete('/zonas/{zone}', [ZoneController::class, 'destroy'])->name('restaurant.zones.destroy');
         Route::put('/perfil', [SetupController::class, 'profile'])->name('restaurant.profile.update');
+        Route::put('/apariencia', [SetupController::class, 'appearance'])->name('restaurant.appearance.update');
         Route::put('/horario', [SetupController::class, 'schedule'])->name('restaurant.schedule.update');
         Route::put('/whatsapp', [SetupController::class, 'whatsapp'])->name('restaurant.whatsapp.update');
         Route::put('/medios-pago', [SetupController::class, 'paymentMethods'])->name('restaurant.payment_methods.update');

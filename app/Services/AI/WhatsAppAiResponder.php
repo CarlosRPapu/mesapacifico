@@ -335,7 +335,7 @@ class WhatsAppAiResponder
         // Los datos de entrega se piden con el mensaje agrupado determinístico.
         // Así la petición de nombre/zona/dirección no depende de la IA ni se
         // desordena, y el cliente recibe siempre el mismo formato claro.
-        if (! $pendingQuestion && $shouldUseFieldPrompt && in_array($conversationState['next_field'] ?? null, ['zone', 'name', 'address', 'phone'], true)) {
+        if (! $pendingQuestion && $shouldUseFieldPrompt && in_array($conversationState['next_field'] ?? null, ['delivery_unavailable', 'zone', 'name', 'address', 'phone'], true)) {
             $fallback = $conversationState['fallback_text'] ?? null;
 
             if (is_string($fallback) && trim($fallback) !== '' && ! $this->containsInternalInstructions($fallback)) {
@@ -1015,10 +1015,8 @@ class WhatsAppAiResponder
             $lines[] = 'Platos: '.implode(', ', $items);
         }
 
-        if (($draft['order_type'] ?? null) === 'delivery') {
+        if (($draft['order_type'] ?? null) !== null) {
             $lines[] = 'Tipo: domicilio';
-        } elseif (($draft['order_type'] ?? null) === 'dine_in') {
-            $lines[] = 'Tipo: retiro en el local';
         }
 
         foreach ([
@@ -1163,6 +1161,8 @@ class WhatsAppAiResponder
             'REGLAS ESTRICTAS:',
             '- Responde únicamente con la información del CONTEXTO de este restaurante.',
             '- Usa español neutro/colombiano y trata al cliente de "tú" (por ejemplo: "¿me pasas tu número?", "¿qué quieres pedir?"). Nunca uses voseo argentino ("pasás", "querés", "podés", "tenés", "escribí").',
+            '- El servicio de este negocio es solo a domicilio: nunca ofrezcas retiro en el local, recoger en el local ni preguntes si el pedido es domicilio o retiro.',
+            '- Si en el CONTEXTO domicilio.pausado es true o domicilio.disponible es false, informa con claridad que el servicio a domicilio no está disponible en este momento; nunca listes zonas ni tarifas de envío y nunca ofrezcas retiro en el local.',
             '- Si el cliente pregunta algo fuera del dato que toca pedir (precio de envío a otra zona, ingredientes, medios de pago, tiempos, horarios), responde primero de forma breve con los datos reales del CONTEXTO y luego retoma con naturalidad el dato pendiente del pedido, sin repetir literalmente la pregunta anterior.',
             '- Si la pregunta no se puede responder con el CONTEXTO, dilo con naturalidad y ofrece que un encargado ayude; nunca inventes precios, políticas ni datos de otros negocios.',
             '- Si el teléfono ya aparece en DATOS YA CAPTURADOS o en el RESUMEN DEL PEDIDO EN CURSO (incluido "WhatsApp del cliente"), no lo vuelvas a pedir ni lo menciones como pregunta. Si el chat llega con un identificador interno @lid no pidas el número: usa "WhatsApp del cliente" como contacto y solo guárdalo si el cliente lo escribe. Nunca afirmes que "el número de WhatsApp será el teléfono de contacto" cuando aún no existe un número real.',
@@ -1203,7 +1203,8 @@ class WhatsAppAiResponder
     private function faqAnswer(array $context, string $message): string
     {
         $normalized = Str::lower(Str::ascii($message));
-        $zones = is_array($context['domicilio']['zonas'] ?? null) ? $context['domicilio']['zonas'] : [];
+        $delivery = is_array($context['domicilio'] ?? null) ? $context['domicilio'] : [];
+        $zones = is_array($delivery['zonas'] ?? null) ? $delivery['zonas'] : [];
         $methods = is_array($context['metodos_pago'] ?? null) ? $context['metodos_pago'] : [];
 
         $promotions = $this->promotionAnswer($context, $message);
@@ -1215,6 +1216,10 @@ class WhatsAppAiResponder
         if ($this->messageContains($normalized, [
             'zona', 'zonas', 'cobertura', 'reparto', 'domicilio', 'envio', 'enviar', 'envian',
         ])) {
+            if (! empty($delivery['pausado']) || (array_key_exists('disponible', $delivery) && $delivery['disponible'] === false)) {
+                return 'El servicio a domicilio no está disponible en este momento. No puedo listar zonas ni tomar pedidos ahora; intenta nuevamente más tarde.';
+            }
+
             if ($zones === []) {
                 return 'Por ahora no tenemos zonas de domicilio configuradas. Un encargado puede confirmarte la cobertura.';
             }

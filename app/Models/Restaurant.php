@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\RestaurantTheme;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -35,6 +36,7 @@ class Restaurant extends Model
         'status',
         'accent_color',
         'secondary_color',
+        'theme_palette',
         'cover_path',
         'plan_id',
         'billing_cycle',
@@ -62,6 +64,16 @@ class Restaurant extends Model
     public function business()
     {
         return $this->belongsTo(Business::class);
+    }
+
+    /**
+     * Paleta pública activa del restaurante (siempre una de las curadas).
+     *
+     * @return array<string, mixed>
+     */
+    public function themePalette(): array
+    {
+        return RestaurantTheme::resolve($this->theme_palette ?? null);
     }
 
     public function plan()
@@ -718,6 +730,36 @@ class Restaurant extends Model
             'notice' => $state['notice'],
             'next_open' => $state['next_open'],
         ];
+    }
+
+    /**
+     * Pausa efectiva de domicilio. El interruptor unificado también guarda
+     * delivery_paused; cuando la pausa manual vence por horario ese flag puede
+     * quedar obsoleto y no debe contradecir la reapertura del restaurante.
+     */
+    public function deliveryPausedNow(?\DateTimeInterface $at = null): bool
+    {
+        if (! (bool) $this->delivery_paused) {
+            return false;
+        }
+
+        $config = $this->config();
+
+        if (
+            array_key_exists('orders_paused', $config)
+            && (bool) $config['orders_paused']
+            && $this->activeManualOrderPause($at) === null
+        ) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public function deliveryAvailableNow(?\DateTimeInterface $at = null): bool
+    {
+        return ($this->ordersAvailability($at)['state'] ?? 'open') === 'open'
+            && ! $this->deliveryPausedNow($at);
     }
 
     public function isWithinOpeningHours(?\DateTimeInterface $at = null): bool

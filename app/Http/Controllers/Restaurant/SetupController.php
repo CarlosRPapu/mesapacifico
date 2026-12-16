@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\Restaurant;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\RestaurantTheme;
 use App\Services\ImageService;
 use App\Services\PaymentMethodsService;
 use App\Services\WhatsAppNotificationService;
@@ -67,6 +68,22 @@ class SetupController extends Controller
         if($request->hasFile('cover'))$rdata['cover_path']=$images->store($request->file('cover'),'restaurants/'.$r->id);
         $r->update($rdata);
         return back()->with('ok','Información actualizada.');
+    }
+    public function appearance(Request $request){
+        $r=$request->user()->business?->restaurant; abort_unless($r,404);
+
+        $data=$request->validate([
+            'theme_palette'=>['required','string',Rule::in(RestaurantTheme::keys())],
+        ],[
+            'theme_palette.required'=>'Selecciona una paleta de color para tu menú.',
+            'theme_palette.string'=>'La paleta seleccionada no es válida. Elige una de las opciones disponibles.',
+            'theme_palette.in'=>'La paleta seleccionada no es válida. Elige una de las opciones disponibles.',
+        ],[
+            'theme_palette'=>'paleta de color',
+        ]);
+
+        $r->update(['theme_palette'=>$data['theme_palette']]);
+        return back()->with('ok','Apariencia del menú actualizada.');
     }
     public function staff(Request $request){
         $business=$request->user()->business; abort_unless($business,404);

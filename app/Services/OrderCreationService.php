@@ -118,7 +118,7 @@ class OrderCreationService
 
             $this->ensureRestaurantAvailable($restaurant);
 
-            if ($restaurant->delivery_paused) {
+            if ($restaurant->deliveryPausedNow()) {
                 throw ValidationException::withMessages([
                     'restaurant' => ['El restaurante tiene la entrega pausada (delivery_paused).'],
                 ]);

@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class IncomingWhatsAppService
@@ -30,8 +31,7 @@ class IncomingWhatsAppService
         private WhatsAppNotificationService $whatsapp,
         private EstimatedTimeService $etaService,
         private OrderFlowController $orderFlow,
-    ) {
-    }
+    ) {}
 
     public function handle(string $provider, Restaurant $restaurant, array $payload): array
     {
@@ -199,23 +199,25 @@ class IncomingWhatsAppService
 
     private function zonesReply(Restaurant $restaurant): string
     {
+        if ($restaurant->deliveryPausedNow()) {
+            return 'El servicio a domicilio está pausado en este momento. No hay zonas disponibles para pedir ahora.';
+        }
+
         $zones = Zone::query()
             ->where('restaurant_id', $restaurant->id)
             ->where('active', true)
             ->orderBy('name')
             ->get();
 
-        $paused = $restaurant->delivery_paused ? "\nDomicilio pausado temporalmente." : '';
-
         if ($zones->isEmpty()) {
-            return 'No hay zonas activas para domicilio.'.$paused;
+            return 'No hay zonas activas para domicilio.';
         }
 
         $lines = $zones->map(function (Zone $z) {
             return '- #'.$z->id.' '.$z->name.': envío '.number_format((float) $z->delivery_fee, 2, ',', '.').', ~'.$z->estimated_minutes.' min';
         })->implode("\n");
 
-        return "Zonas activas:\n".$lines.$paused;
+        return "Zonas activas:\n".$lines;
     }
 
     private function orderStatusReply(Restaurant $restaurant, ?string $reference, WhatsappSession $session): string
@@ -425,8 +427,8 @@ class IncomingWhatsAppService
                     return 'Zona no válida o inactiva en este restaurante.';
                 }
 
-                if ($restaurant->delivery_paused) {
-                    return 'El domicilio está pausado (delivery_paused).';
+                if ($restaurant->deliveryPausedNow()) {
+                    return 'El servicio a domicilio está pausado en este momento.';
                 }
 
                 $idempotencyKey = (string) ($cart['idempotency_key'] ?? 'wa-'.(string) Str::uuid());
@@ -500,7 +502,7 @@ class IncomingWhatsAppService
         $request = Request::create('/', 'POST', $data);
         $request->headers->set('CONTENT_TYPE', 'application/json');
         $request->headers->set('Accept', 'application/json');
-        $request->setJson(new \Symfony\Component\HttpFoundation\InputBag($data));
+        $request->setJson(new InputBag($data));
 
         return $request;
     }
@@ -526,8 +528,7 @@ class IncomingWhatsAppService
         ];
 
         try {
-            $slug = trim((string) ($restaurant->business?->slug ?? ''));
-            $menuUrl = $slug !== '' ? route('public.menu', $slug) : null;
+            $menuUrl = route('order.flow.delivery.show', ['restaurant' => $restaurant->id]);
         } catch (\Throwable $e) {
             $menuUrl = null;
         }
@@ -535,13 +536,15 @@ class IncomingWhatsAppService
         $lines[] = $menuUrl !== null
             ? '1) Ver el menú digital en la página: '.$menuUrl
             : '1) Ver el menú digital en la página del restaurante.';
-        $lines[] = '2) Tomar tu pedido aquí mismo con el asistente.';
+        $lines[] = $restaurant->ordersAvailability()['state'] === 'open'
+            ? '2) Tomar tu pedido aquí mismo con el asistente.'
+            : 'Ahora mismo no estamos recibiendo pedidos; puedes revisar el menú y escribirnos más tarde.';
         $lines[] = '';
 
         return implode("\n", array_merge($lines, [
             'Comandos:',
             'menu - ver productos disponibles',
-            'zonas - ver zonas activas'.($restaurant->delivery_paused ? ' (domicilio pausado)' : ''),
+            'zonas - ver zonas activas'.($restaurant->deliveryPausedNow() ? ' (domicilio pausado)' : ''),
             'dine_in <token-mesa> - pedir en mesa',
             'delivery - pedido a domicilio',
             'agregar <product_id> <cantidad>',

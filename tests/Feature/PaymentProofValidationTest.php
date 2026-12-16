@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Restaurant;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Models\Zone;
 use App\Services\WhatsAppNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -197,10 +198,17 @@ class PaymentProofValidationTest extends TestCase
             ],
         ]);
         $this->product($restaurant, 'Pargo frito', 32000);
+        Zone::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Centro',
+            'delivery_fee' => 0,
+            'estimated_minutes' => 20,
+            'active' => true,
+        ]);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instProof', $this->payload('instProof', $text, $id))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'proof-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'proof-1');
         $send('Carlos Alberto', 'proof-2');
         $send('3001234567', 'proof-3');
         $send('Transferencia', 'proof-4');
@@ -308,10 +316,17 @@ class PaymentProofValidationTest extends TestCase
             ],
         ]);
         $this->product($restaurant, 'Pargo frito', 32000);
+        Zone::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Centro',
+            'delivery_fee' => 0,
+            'estimated_minutes' => 20,
+            'active' => true,
+        ]);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instProof', $this->payload('instProof', $text, $id))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'reproof-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'reproof-1');
         $send('Carlos Alberto', 'reproof-2');
         $send('3001234567', 'reproof-3');
         $send('Transferencia', 'reproof-4');

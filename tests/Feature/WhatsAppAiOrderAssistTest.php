@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Business;
+use App\Models\Category;
+use App\Models\Combo;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Restaurant;
@@ -176,13 +178,87 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertStringContainsString('$35.000', $menu);
         $this->assertStringContainsString('Pizza Mía', $menu);
         $this->assertStringContainsString('$45.000', $menu);
-        $this->assertStringContainsString('¿Qué plato quieres pedir y qué cantidad?', $menu);
+        $this->assertStringContainsString('¿Qué deseas pedir y en qué cantidad?', $menu);
+        $this->assertStringContainsString('_Ej: 1 encocado de camarón y 1 limonada natural_', $menu);
 
         $this->assertLessThan(
             mb_strpos($menu, 'Pizza Mía'),
             mb_strpos($menu, 'Pargo frito'),
             'Los platos deben mostrarse en el orden configurado del menú.'
         );
+
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com'));
+    }
+
+    public function test_menu_groups_combos_and_categories_with_bold_prices(): void
+    {
+        config(['services.ai.first_contact_greeting' => true]);
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+
+        $desserts = Category::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Postres',
+            'sort_order' => 0,
+            'active' => true,
+        ]);
+
+        $drinks = Category::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Bebidas',
+            'sort_order' => 1,
+            'active' => true,
+        ]);
+
+        $mains = Category::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Platos fuertes',
+            'sort_order' => 2,
+            'active' => true,
+        ]);
+
+        $main = $this->product($restaurant, 'Encocado de camarón', 28000, 1, ['category_id' => $mains->id]);
+        $this->product($restaurant, 'Limonada natural', 6000, 2, ['category_id' => $drinks->id]);
+        $this->product($restaurant, 'Torta de coco', 8000, 3, ['category_id' => $desserts->id]);
+
+        $combo = Combo::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Combo Pacífico',
+            'description' => 'Plato fuerte + bebida',
+            'price' => 32000,
+            'is_active' => true,
+        ]);
+
+        $combo->items()->create([
+            'product_id' => $main->id,
+            'quantity' => 1,
+        ]);
+
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Hola', 'assist-sections-1'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('2', 'assist-sections-2'))
+            ->assertOk();
+
+        $menu = (string) $this->outgoingTexts()->last();
+
+        $this->assertStringContainsString('*Combos y combinaciones*', $menu);
+        $this->assertStringContainsString('*Platos fuertes*', $menu);
+        $this->assertStringContainsString('*Bebidas*', $menu);
+        $this->assertStringContainsString('*Postres*', $menu);
+        $this->assertStringContainsString('Combo Pacífico — *$32.000*', $menu);
+        $this->assertStringContainsString('Encocado de camarón — *$28.000*', $menu);
+        $this->assertStringContainsString('Limonada natural — *$6.000*', $menu);
+        $this->assertStringContainsString('Torta de coco — *$8.000*', $menu);
+        $this->assertStringContainsString('¿Qué deseas pedir y en qué cantidad?', $menu);
+        $this->assertStringContainsString('_Ej: 1 encocado de camarón y 1 limonada natural_', $menu);
+
+        $this->assertLessThan(mb_strpos($menu, '*Platos fuertes*'), mb_strpos($menu, '*Combos y combinaciones*'));
+        $this->assertLessThan(mb_strpos($menu, '*Bebidas*'), mb_strpos($menu, '*Platos fuertes*'));
+        $this->assertLessThan(mb_strpos($menu, '*Postres*'), mb_strpos($menu, '*Bebidas*'));
 
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com'));
     }
@@ -234,11 +310,20 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertSame('', trim((string) $draft['customer_name']));
         $this->assertStringContainsString('a nombre de quién', strtolower((string) $this->outgoingTexts()->last()));
 
-        // Responder con otro plato no debe guardarse como nombre.
+        // Responder con otro plato no debe guardarse como nombre: se pide
+        // confirmación antes de agregarlo y el flujo no avanza.
         $this->postJson('/webhooks/evolution/instAssist', $this->payload('Pizza Mía', 'assist-name-iso-2', 'Pargo frito'))
             ->assertOk();
 
         $this->assertSame('', trim((string) $this->draft($restaurant)['customer_name']));
+        $this->assertStringContainsString('confirmar', strtolower((string) $this->outgoingTexts()->last()));
+        $this->assertStringNotContainsString('a nombre de quién', strtolower((string) $this->outgoingTexts()->last()));
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'assist-name-iso-2b', 'Pargo frito'))
+            ->assertOk();
+
+        $this->assertSame('', trim((string) $this->draft($restaurant)['customer_name']));
+        $this->assertSame('Pizza Mía', $this->draft($restaurant)['items'][1]['name']);
         $this->assertStringContainsString('a nombre de quién', strtolower((string) $this->outgoingTexts()->last()));
 
         // Solo la respuesta directa a la solicitud del nombre se guarda.
@@ -329,8 +414,9 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $restaurant = $this->restaurant();
         $product = $this->product($restaurant, 'Pargo frito', 100, 1, ['stock' => 1]);
+        $this->zone($restaurant);
 
-        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para retirar en el local', 'assist-stock-one-1'))
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'assist-stock-one-1'))
             ->assertOk();
         $this->postJson('/webhooks/evolution/instAssist', $this->payload('Juan', 'assist-stock-one-2'))
             ->assertOk();
@@ -348,7 +434,7 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertFalse((bool) $product->is_available);
         $this->assertFalse((bool) $product->available);
 
-        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para retirar en el local', 'assist-stock-one-4'))
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para domicilio en Centro', 'assist-stock-one-4'))
             ->assertOk();
 
         $this->assertSame(1, Order::count());
@@ -361,8 +447,9 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $restaurant = $this->restaurant();
         $product = $this->product($restaurant, 'Pargo frito', 100);
+        $this->zone($restaurant);
 
-        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para retirar en el local', 'assist-no-stock-1'))
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'assist-no-stock-1'))
             ->assertOk();
         $this->postJson('/webhooks/evolution/instAssist', $this->payload('Juan', 'assist-no-stock-2'))
             ->assertOk();
@@ -414,7 +501,7 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->product($restaurant, 'Ceviche mixto', 42000);
         $this->zone($restaurant);
 
-        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para retirar en el local', 'assist-replace-1'))
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'assist-replace-1'))
             ->assertOk();
 
         $this->postJson('/webhooks/evolution/instAssist', $this->payload('Cámbialo por ceviche mixto', 'assist-replace-2'))
@@ -481,7 +568,7 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $draft = $this->draft($restaurant);
 
-        $this->assertSame('dine_in', $draft['order_type']);
+        $this->assertSame('delivery', $draft['order_type']);
         $this->assertSame('Luisa', $draft['customer_name']);
         $this->assertSame('3001112233', $draft['customer_phone']);
 
@@ -492,8 +579,98 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $order = Order::query()->firstOrFail();
 
-        $this->assertSame('dine_in', $order->order_type);
+        $this->assertSame('delivery', $order->order_type);
         $this->assertSame('Pargo frito', $order->items()->firstOrFail()->product_name);
+    }
+
+    public function test_bare_product_name_after_first_item_asks_confirmation_before_adding(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->product($restaurant, 'Torta de chocolate', 12000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Pargo frito', 'assist-bare-1'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Torta de chocolate', 'assist-bare-2'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $reply = (string) $this->outgoingTexts()->last();
+
+        $this->assertCount(1, $draft['items']);
+        $this->assertSame('Pargo frito', $draft['items'][0]['name']);
+        $this->assertSame('Torta de chocolate', $draft['pending_item_confirmation']['name'] ?? null);
+        $this->assertStringContainsString('Torta de chocolate', $reply);
+        $this->assertStringContainsString('confirmar', $reply);
+        $this->assertStringContainsString('Responde *Sí*', $reply);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'assist-bare-3'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(2, $draft['items']);
+        $this->assertNull($draft['pending_item_confirmation']);
+        $this->assertSame('Torta de chocolate', $draft['items'][1]['name']);
+        $this->assertSame(1, (int) $draft['items'][1]['quantity']);
+    }
+
+    public function test_bare_product_name_confirmation_accepts_explicit_quantity(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->product($restaurant, 'Torta de chocolate', 12000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Pargo frito', 'assist-bare-qty-1'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Torta de chocolate', 'assist-bare-qty-2'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('2', 'assist-bare-qty-3'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(2, $draft['items']);
+        $this->assertNull($draft['pending_item_confirmation']);
+        $this->assertSame('Torta de chocolate', $draft['items'][1]['name']);
+        $this->assertSame(2, (int) $draft['items'][1]['quantity']);
+    }
+
+    public function test_bare_product_name_confirmation_can_be_denied_without_advancing(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->product($restaurant, 'Torta de chocolate', 12000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Pargo frito', 'assist-bare-no-1'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Torta de chocolate', 'assist-bare-no-2'))
+            ->assertOk();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('No', 'assist-bare-no-3'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $reply = (string) $this->outgoingTexts()->last();
+
+        $this->assertCount(1, $draft['items']);
+        $this->assertSame('Pargo frito', $draft['items'][0]['name']);
+        $this->assertNull($draft['pending_item_confirmation']);
+        $this->assertStringContainsString('No agregué', $reply);
+        $this->assertStringContainsString('Torta de chocolate', $reply);
     }
 
     public function test_agent_understands_natural_item_corrections_like_no_mejor(): void
@@ -607,9 +784,10 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $restaurant = $this->restaurant();
         $this->product($restaurant, 'Pargo frito', 100);
+        $this->zone($restaurant);
 
         $this->postJson('/webhooks/evolution/instAssist', $this->payload(
-            'Quiero 1 pargo frito para retirar en el local, me llamo Juan, pago efectivo',
+            'Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
             'assist-link-1',
         ))->assertOk();
 
@@ -701,5 +879,125 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertSame('Luisa', $order->customer_name);
         $this->assertSame('3001112233', $order->customer_phone);
         $this->assertStringContainsString('calle 123', strtolower((string) $order->customer_address));
+    }
+
+    public function test_stale_delivery_pause_after_manual_pause_expires_keeps_zone_flow_and_totals(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $centro = $this->zone($restaurant, ['name' => 'Centro', 'delivery_fee' => 4000]);
+        $this->zone($restaurant, ['name' => 'Norte', 'delivery_fee' => 6000]);
+
+        $restaurant->update([
+            'delivery_paused' => true,
+            'whatsapp_config' => array_merge((array) $restaurant->whatsapp_config, [
+                'orders_paused' => true,
+                'orders_manual_until' => now()->subDay()->toIso8601String(),
+            ]),
+        ]);
+        $restaurant->refresh();
+
+        $this->assertFalse($restaurant->deliveryPausedNow());
+        $this->assertTrue($restaurant->ordersAvailability()['state'] === 'open');
+
+        $this->get(route('order.flow.delivery.show', $restaurant->id))
+            ->assertOk()
+            ->assertSee('Recibiendo pedidos')
+            ->assertDontSee('Entrega pausada')
+            ->assertSee('data-fee="4000"', false);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito', 'assist-stale-1'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $firstReply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertSame('delivery', $draft['order_type']);
+        $this->assertStringContainsString('zona de envío', $firstReply);
+        $this->assertStringContainsString('1. centro', $firstReply);
+        $this->assertStringNotContainsString('pausad', $firstReply);
+        $this->assertStringNotContainsString('retirar', $firstReply);
+        $this->assertStringNotContainsString('recoger', $firstReply);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('1', 'assist-stale-2'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $zoneReply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertSame((int) $centro->id, (int) $draft['zone_id']);
+        $this->assertStringContainsString('zona elegida: centro', $zoneReply);
+        $this->assertStringContainsString('$4.000', $zoneReply);
+        $this->assertStringContainsString('dirección', $zoneReply);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Calle 123', 'assist-stale-3'))
+            ->assertOk();
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Juan', 'assist-stale-4'))
+            ->assertOk();
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('efectivo', 'assist-stale-5'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $summary = (string) $this->outgoingTexts()->last();
+
+        $this->assertSame(4000.0, (float) $draft['delivery_fee']);
+        $this->assertSame(39000.0, (float) $draft['total']);
+        $this->assertStringContainsString('Modalidad: domicilio', $summary);
+        $this->assertStringContainsString('Zona/Envío: Centro', $summary);
+        $this->assertStringContainsString('Dirección/Referencia: Calle 123', $summary);
+        $this->assertStringContainsString('Envío: $4.000', $summary);
+        $this->assertStringContainsString('Total: $39.000', $summary);
+        $this->assertStringNotContainsString('Retiro en el local', $summary);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'assist-stale-6'))
+            ->assertOk();
+
+        $order = Order::query()->firstOrFail();
+
+        $this->assertSame('delivery', $order->order_type);
+        $this->assertSame((int) $centro->id, (int) $order->zone_id);
+        $this->assertSame(4000.0, (float) $order->delivery_fee);
+        $this->assertSame(39000.0, (float) $order->total);
+        $this->assertStringContainsString('calle 123', strtolower((string) $order->customer_address));
+    }
+
+    public function test_paused_delivery_never_lists_zones_or_offers_pickup(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->zone($restaurant, ['name' => 'Centro', 'delivery_fee' => 4000]);
+
+        $restaurant->update(['delivery_paused' => true]);
+        $restaurant->refresh();
+
+        $this->get(route('order.flow.delivery.show', $restaurant->id))
+            ->assertOk()
+            ->assertSee('Entrega pausada')
+            ->assertDontSee('data-fee="4000"', false)
+            ->assertDontSee('<option value="">Selecciona tu zona</option>', false);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Quiero 1 pargo frito para domicilio', 'assist-paused-1'))
+            ->assertOk();
+
+        $draft = $this->draft($restaurant);
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertSame('delivery', $draft['order_type']);
+        $this->assertSame(0, Order::count());
+        $this->assertStringContainsString('no está disponible', $reply);
+        $this->assertStringNotContainsString('centro', $reply);
+        $this->assertStringNotContainsString('zona de envío', $reply);
+        $this->assertStringNotContainsString('retirar', $reply);
+        $this->assertStringNotContainsString('recoger', $reply);
+        $this->assertStringNotContainsString('en el local', $reply);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'assist-paused-2'))
+            ->assertOk();
+
+        $this->assertSame(0, Order::count());
     }
 }

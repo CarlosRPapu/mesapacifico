@@ -42,6 +42,72 @@
     <div class="spacer"></div>
 
     <div class="list more-panel">
+        @if(auth()->user()->hasRole('owner'))
+            @php($palettes = \App\Support\RestaurantTheme::palettes())
+            @php($activePalette = \App\Support\RestaurantTheme::normalize($submitted === 'appearance' ? old('theme_palette') : ($r?->theme_palette ?? null)))
+            <details class="card" id="apariencia" @if($submitted === 'appearance') open @endif>
+                <summary style="cursor:pointer;font-weight:800">Apariencia del menú</summary>
+                <div class="spacer"></div>
+
+                <div class="small muted">
+                    Elige una paleta para tu menú y tu menú de domicilio. Solo el dueño puede cambiar la apariencia; tus clientes la verán automáticamente.
+                </div>
+                <div class="spacer"></div>
+
+                @if($r)
+                    <form class="form-grid" method="post" action="{{ route('restaurant.appearance.update') }}" novalidate>
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="form_id" value="appearance">
+
+                        <div class="palette-grid" role="radiogroup" aria-label="Paleta de color del menú público">
+                            @foreach($palettes as $palette)
+                                <label class="palette-option {{ $activePalette === $palette['key'] ? 'is-active' : '' }}" data-palette-option>
+                                    <input type="radio" name="theme_palette" value="{{ $palette['key'] }}" @checked($activePalette === $palette['key'])>
+                                    <span class="palette-preview" aria-hidden="true" style="--p-bg:{{ $palette['preview'][0] }};--p-card:{{ $palette['preview'][1] }};--p-accent:{{ $palette['preview'][2] }};--p-accent-2:{{ $palette['preview'][3] }}">
+                                        <span class="palette-preview-bar"></span>
+                                        <span class="palette-preview-card"></span>
+                                        <span class="palette-preview-dot"></span>
+                                    </span>
+                                    <span class="palette-copy">
+                                        <strong>{{ $palette['label'] }}</strong>
+                                        <small>{{ $palette['description'] }}</small>
+                                    </span>
+                                    <span class="palette-check" aria-hidden="true">✓</span>
+                                </label>
+                            @endforeach
+                        </div>
+
+                        @includeWhen($submitted === 'appearance', 'partials.field-error', ['field' => 'theme_palette', 'id' => 'appearance-theme_palette-error'])
+
+                        <button class="btn btn-primary">Guardar apariencia</button>
+                    </form>
+                @else
+                    <div class="small muted">No hay un restaurante configurado todavía.</div>
+                @endif
+            </details>
+
+            @push('scripts')
+            <script>
+            (() => {
+                const options = [...document.querySelectorAll('[data-palette-option]')];
+                if (!options.length) return;
+                const sync = () => {
+                    options.forEach(option => {
+                        const radio = option.querySelector('input[type="radio"]');
+                        option.classList.toggle('is-active', Boolean(radio && radio.checked));
+                    });
+                };
+                options.forEach(option => {
+                    const radio = option.querySelector('input[type="radio"]');
+                    if (radio) radio.addEventListener('change', sync);
+                });
+                sync();
+            })();
+            </script>
+            @endpush
+        @endif
+
         <details class="card">
             <summary style="cursor:pointer;font-weight:800">Mi restaurante</summary>
             <div class="spacer"></div>
@@ -1233,6 +1299,24 @@ dialog.modal{max-height:calc(100vh - 40px);overflow:auto}
 @media(min-width:560px){.m-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .m-help{margin:-4px 0 0;font-size:.78rem;line-height:1.35;color:var(--muted)}
 .more-panel input[type="time"],.more-panel input[type="date"]{color-scheme:dark}
+
+/* Selector visual de paleta pública (solo dueño) */
+.palette-grid{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:620px){.palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.palette-option{position:relative;display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:11px;align-items:center;padding:11px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(18,33,30,.92),rgba(13,24,22,.92));cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease,transform .14s ease}
+.palette-option input{position:absolute;opacity:0;pointer-events:none}
+.palette-option:hover{border-color:rgba(15,143,131,.45)}
+.palette-option.is-active,.palette-option:has(input:checked){border-color:var(--teal);box-shadow:0 0 0 2px rgba(15,143,131,.2),0 12px 24px rgba(0,0,0,.22)}
+.palette-option:has(input:focus-visible){outline:3px solid rgba(223,192,122,.28);outline-offset:2px}
+.palette-preview{position:relative;width:72px;height:54px;border-radius:10px;background:var(--p-bg);border:1px solid rgba(255,255,255,.14);overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 10px rgba(0,0,0,.25)}
+.palette-preview-bar{position:absolute;left:7px;top:7px;width:26px;height:5px;border-radius:99px;background:var(--p-accent)}
+.palette-preview-card{position:absolute;left:7px;top:18px;right:7px;bottom:7px;border-radius:6px;background:var(--p-card);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.palette-preview-dot{position:absolute;right:12px;bottom:12px;width:14px;height:14px;border-radius:50%;background:var(--p-accent-2);box-shadow:0 0 0 2px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+.palette-copy{min-width:0}
+.palette-copy strong{display:block;font-size:.9rem}
+.palette-copy small{display:block;margin-top:3px;color:var(--muted);font-size:.74rem;line-height:1.32}
+.palette-check{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:rgba(0,0,0,.18);color:transparent;font-size:.74rem;font-weight:900}
+.palette-option.is-active .palette-check,.palette-option:has(input:checked) .palette-check{background:var(--teal);border-color:var(--teal);color:#fff}
 
 /* Interruptor reutilizable */
 .sw{position:relative;display:inline-flex;width:44px;height:24px;flex:0 0 auto}

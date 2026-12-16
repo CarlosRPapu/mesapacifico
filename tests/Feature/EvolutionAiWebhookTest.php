@@ -89,6 +89,17 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
     }
 
+    private function zone(Restaurant $restaurant, string $name = 'Centro', float $fee = 2500): Zone
+    {
+        return Zone::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => $name,
+            'delivery_fee' => $fee,
+            'estimated_minutes' => 20,
+            'active' => true,
+        ]);
+    }
+
     private function payload(string $instance, string $id = 'msg-1', ?string $text = 'Hola', bool $fromMe = false, string $event = 'messages.upsert'): array
     {
         return [
@@ -644,7 +655,7 @@ class EvolutionAiWebhookTest extends TestCase
             ->assertJsonPath('replied', true)
             ->assertJsonPath('restaurant_id', $restaurant->id);
 
-        Http::assertSent(function (Request $request) {
+        Http::assertSent(function (Request $request) use ($restaurant) {
             if (! str_contains($request->url(), 'generativelanguage.googleapis.com')) {
                 return false;
             }
@@ -655,7 +666,7 @@ class EvolutionAiWebhookTest extends TestCase
                 && str_contains($body, 'Pizza Mía')
                 && str_contains($body, 'Centro')
                 && str_contains($body, 'pizza.alias')
-                && str_contains($body, '/menu/pizzeria-central')
+                && str_contains($body, '/pedidos/delivery/'.$restaurant->id)
                 && ! str_contains($body, 'Secreto Ajeno');
         });
 
@@ -745,12 +756,12 @@ class EvolutionAiWebhookTest extends TestCase
 
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'generativelanguage.googleapis.com'));
 
-        Http::assertSent(function (Request $request) {
+        Http::assertSent(function (Request $request) use ($restaurant) {
             $text = (string) $request['text'];
 
             return $request->url() === 'https://evo-a.example/message/sendText/instA'
                 && str_contains(strtolower($text), 'encargado')
-                && str_contains($text, '/menu/cafe-respaldo');
+                && str_contains($text, '/pedidos/delivery/'.$restaurant->id);
         });
     }
 
@@ -1380,6 +1391,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1411,6 +1423,7 @@ class EvolutionAiWebhookTest extends TestCase
         $this->assertStringNotContainsString('asistente automático no está disponible', $afterNo);
         $this->assertTrue($this->asksForCustomerData($afterNo), 'Debe pedir el siguiente dato del cliente: '.$afterNo);
 
+        $send('Calle 123', 'no-flow-3b');
         $send('Carlos Alberto', 'no-flow-4');
         $send('3001234567', 'no-flow-5');
         // El pago muestra el resumen y con "Sí" se crea el pedido.
@@ -1420,7 +1433,7 @@ class EvolutionAiWebhookTest extends TestCase
         $order = Order::query()->firstOrFail();
 
         $this->assertSame('Carlos Alberto', $order->customer_name);
-        $this->assertSame('dine_in', $order->order_type);
+        $this->assertSame('delivery', $order->order_type);
         $this->assertSame(1, $order->items()->count());
         $this->assertSame('Pargo frito', $order->items()->firstOrFail()->product_name);
         $this->assertSame(1, (int) $order->items()->firstOrFail()->quantity);
@@ -1459,7 +1472,7 @@ class EvolutionAiWebhookTest extends TestCase
         $fallback = (string) $this->outgoingTexts()->last();
 
         $this->assertStringContainsString('asistente automático no está disponible', $fallback);
-        $this->assertStringContainsString('https://menu.example.test/menu/pacifico-url', $fallback);
+        $this->assertStringContainsString('https://menu.example.test/pedidos/delivery/'.$restaurant->id, $fallback);
         $this->assertStringNotContainsString('host.docker.internal', $fallback);
     }
 
@@ -1551,6 +1564,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1559,7 +1573,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'payment-human-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'payment-human-1');
         $send('Carlos Alberto', 'payment-human-2');
         $send('3001234567', 'payment-human-3');
         $send('Pago en efectivo', 'payment-human-4');
@@ -1622,6 +1636,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1630,7 +1645,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'payment-flow-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'payment-flow-1');
         $send('Carlos Alberto', 'payment-flow-2');
         $send('3001234567', 'payment-flow-3');
 
@@ -1695,6 +1710,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1703,7 +1719,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'image-receipt-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'image-receipt-1');
         $send('Carlos Alberto', 'image-receipt-2');
         $send('3001234567', 'image-receipt-3');
         $send('Transferencia', 'image-receipt-4');
@@ -1773,6 +1789,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1781,7 +1798,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'image-caption-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'image-caption-1');
         $send('Carlos Alberto', 'image-caption-2');
         $send('3001234567', 'image-caption-3');
         $send('Transferencia', 'image-caption-4');
@@ -1850,6 +1867,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1858,7 +1876,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'ya-transfers-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'ya-transfers-1');
         $send('Carlos Alberto', 'ya-transfers-2');
         $send('3001234567', 'ya-transfers-3');
         $send('Transferencia', 'ya-transfers-4');
@@ -1984,6 +2002,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -1992,7 +2011,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'phone-alias-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'phone-alias-1');
         $send('Carlos Alberto', 'phone-alias-2');
         $send('3241848185', 'phone-alias-3');
         $send('Pago en efectivo', 'phone-alias-4');
@@ -2048,6 +2067,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -2056,7 +2076,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'after-order-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'after-order-1');
         $send('Carlos Alberto', 'after-order-2');
         $send('3001234567', 'after-order-3');
         $send('Pago en efectivo', 'after-order-4');
@@ -2219,17 +2239,18 @@ class EvolutionAiWebhookTest extends TestCase
 
         $this->assertSame(0, Order::count());
 
-        // El pago muestra el resumen y con "Sí" se crea el pedido de retiro.
+        // El canal solo opera a domicilio: el cambio a retiro se ignora y el
+        // pedido se mantiene como domicilio con la tarifa de la zona.
         $send('Pago en efectivo', 'edit-8');
         $send('Sí', 'edit-9');
 
         $order = Order::query()->firstOrFail();
 
-        $this->assertSame('dine_in', $order->order_type);
+        $this->assertSame('delivery', $order->order_type);
         $this->assertSame(1, $order->items()->count());
         $this->assertSame('Jugo Natural', $order->items()->firstOrFail()->product_name);
-        $this->assertEqualsWithDelta(0.0, (float) $order->delivery_fee, 0.01);
-        $this->assertEqualsWithDelta(50.0, (float) $order->total, 0.01);
+        $this->assertEqualsWithDelta(25.0, (float) $order->delivery_fee, 0.01);
+        $this->assertEqualsWithDelta(75.0, (float) $order->total, 0.01);
     }
 
     public function test_status_query_without_code_finds_latest_active_order_by_phone(): void
@@ -2251,6 +2272,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -2259,7 +2281,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'status-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'status-1');
         $send('Carlos Alberto', 'status-2');
         $send('Pago en efectivo', 'status-3');
         $send('Si, confirmo', 'status-4');
@@ -2304,6 +2326,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 100);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -2312,7 +2335,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 pargo frito', 'cash-unavailable-1');
+        $send('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'cash-unavailable-1');
         $send('Carlos Alberto', 'cash-unavailable-2');
         $send('3001234567', 'cash-unavailable-3');
 
@@ -2381,6 +2404,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 100);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -2389,7 +2413,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 pargo frito', 'cash-schedule-1');
+        $send('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'cash-schedule-1');
         $send('Carlos Alberto', 'cash-schedule-2');
         $send('3001234567', 'cash-schedule-3');
 
@@ -2435,6 +2459,7 @@ class EvolutionAiWebhookTest extends TestCase
         ]);
 
         $this->product($restaurant, 'Pargo frito', 100);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
             'id' => $id,
@@ -2443,7 +2468,7 @@ class EvolutionAiWebhookTest extends TestCase
             'senderPn' => null,
         ]))->assertOk();
 
-        $send('Quiero 1 pargo frito', 'cash-amount-1');
+        $send('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'cash-amount-1');
         $send('Carlos Alberto', 'cash-amount-2');
         $send('3001234567', 'cash-amount-3');
         // El pago en efectivo indica cómo abona ("50mil") y muestra el resumen;
@@ -2457,6 +2482,50 @@ class EvolutionAiWebhookTest extends TestCase
         $this->assertStringContainsString('efectivo', strtolower((string) $order->notes));
         $this->assertStringContainsString('50000', (string) $order->notes);
         $this->assertSafeOutgoingTexts();
+    }
+
+    public function test_mas_jugo_natural_adds_another_unit_while_other_data_is_pending(): void
+    {
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response(['error' => 'Service Unavailable'], 503),
+            'https://evo-a.example/*' => Http::response(['key' => ['id' => 'mid-tmp']], 200),
+        ]);
+
+        $restaurant = $this->restaurant([
+            'business_name' => 'El Pacífico',
+            'slug' => 'pacifico-tmp',
+            'whatsapp_config' => [
+                'instance' => 'instA',
+                'base_url' => 'https://evo-a.example',
+                'api_key' => 'secret-a',
+                'accepts_transfer' => false,
+                'accepts_cash' => true,
+            ],
+        ]);
+
+        $this->product($restaurant, 'Jugo Natural', 50);
+        $this->product($restaurant, 'Arroz marinero', 80);
+
+        $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
+            'id' => $id,
+            'remoteJid' => '573153403148@s.whatsapp.net',
+            'remoteJidAlt' => null,
+            'senderPn' => null,
+        ]))->assertOk();
+
+        $send('Quiero 1 jugo natural', 'tmp-1');
+        $this->assertStringContainsString('1 x Jugo Natural', (string) $this->outgoingTexts()->last());
+
+        // Con el nombre pendiente, "más jugo natural" debe sumar otra unidad y
+        // no perderse como si fuera la respuesta al nombre.
+        $send('Más jugo natural', 'tmp-2');
+        $this->assertStringContainsString('2 x Jugo Natural', (string) $this->outgoingTexts()->last());
+
+        // La forma corta ("más jugo") también debe reconocer el producto.
+        $send('Más jugo', 'tmp-3');
+        $this->assertStringContainsString('3 x Jugo Natural', (string) $this->outgoingTexts()->last());
+
+        $this->assertSame(0, Order::count());
     }
 
     private function asksForCustomerData(string $text): bool

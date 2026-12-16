@@ -68,7 +68,7 @@ class EstimatedTimeService
         $extraMinutes = max(0, $extraMinutes);
         $totalMinutes = max(0, $basePrepMinutes + $zoneMinutes + $loadMinutes + $extraMinutes);
 
-        $deliveryPaused = $isDelivery && (bool) ($restaurant?->delivery_paused ?? false);
+        $deliveryPaused = $isDelivery && (bool) ($restaurant?->deliveryPausedNow() ?? false);
 
         return [
             'order_type' => $orderType,

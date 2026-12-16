@@ -237,10 +237,11 @@ class UnifiedPaymentProofFlowTest extends TestCase
             ],
         ]);
         $this->product($restaurant);
+        $this->zone($restaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instProof', $this->payload('instProof', $text, $id))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'unified-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'unified-1');
         $send('Carlos Alberto', 'unified-2');
         $send('3001234567', 'unified-3');
         $send('Transferencia', 'unified-4');
@@ -304,10 +305,11 @@ class UnifiedPaymentProofFlowTest extends TestCase
             ],
         ]);
         $this->product($waRestaurant);
+        $this->zone($waRestaurant);
 
         $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instParity', $this->payload('instParity', $text, $id))->assertOk();
 
-        $send('Quiero 1 Pargo frito', 'parity-1');
+        $send('Quiero 1 Pargo frito para domicilio en Centro, mi dirección es Calle 123', 'parity-1');
         $send('Carlos Alberto', 'parity-2');
         $send('3001234567', 'parity-3');
         $send('Transferencia', 'parity-4');

@@ -10,6 +10,7 @@ use App\Models\Restaurant;
 use App\Models\RestaurantTable;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Models\Zone;
 use App\Services\AI\RestaurantAiContextBuilder;
 use App\Services\AI\WhatsAppAiResponder;
 use App\Services\AI\WhatsAppConversationManager;
@@ -358,6 +359,14 @@ class ComboManagementAndInventoryTest extends TestCase
         $combo = $this->combo($restaurant, [$meal->id => 1, $drink->id => 1]);
         $table = $this->table($restaurant);
 
+        Zone::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Centro',
+            'delivery_fee' => 0,
+            'estimated_minutes' => 20,
+            'active' => true,
+        ]);
+
         $this->postJson(route('order.flow.dine_in', $table->token), [
             'items' => [['combo_id' => $combo->id, 'quantity' => 1]],
             'idempotency_key' => 'combo-parity-web',
@@ -373,7 +382,7 @@ class ComboManagementAndInventoryTest extends TestCase
         $conversation->handle(
             $restaurant,
             $recipient,
-            'Quiero 1 combo familiar para retirar en el local, me llamo Juan, pago efectivo',
+            'Quiero 1 combo familiar para domicilio en Centro, me llamo Juan, mi dirección es Calle 123, pago efectivo',
             $context,
         );
 
@@ -382,6 +391,7 @@ class ComboManagementAndInventoryTest extends TestCase
         $waOrder = $second['order'] ?? null;
 
         $this->assertInstanceOf(Order::class, $waOrder);
+        $this->assertSame('delivery', $waOrder->order_type);
         $this->assertSame((float) $webOrder->subtotal, (float) $waOrder->subtotal);
         $this->assertSame((float) $webOrder->total, (float) $waOrder->total);
         $this->assertSame(45000.0, (float) $waOrder->total);

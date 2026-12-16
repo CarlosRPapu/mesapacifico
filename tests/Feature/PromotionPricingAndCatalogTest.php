@@ -219,19 +219,26 @@ class PromotionPricingAndCatalogTest extends TestCase
         $category = $this->category($restaurant);
         $product = $this->product($restaurant, $category);
         $this->promotion($restaurant, $product);
-        $table = $this->table($restaurant);
-        $this->zone($restaurant);
+        $zone = $this->zone($restaurant);
         $this->fakeWhatsAppAndFallbackAi();
 
-        $this->postJson(route('order.flow.dine_in', $table->token), [
+        $this->post(route('order.flow.delivery'), [
+            'restaurant_id' => $restaurant->id,
             'items' => [['product_id' => $product->id, 'quantity' => 2]],
+            'zone_id' => $zone->id,
+            'delivery_latitude' => 4.7110,
+            'delivery_longitude' => -74.0721,
+            'customer_name' => 'Juan',
+            'customer_phone' => '3001234567',
+            'customer_address' => 'Calle 123',
+            'payment_method' => 'efectivo',
             'idempotency_key' => 'promo-web-parity',
         ])->assertCreated();
 
         $webOrder = Order::query()->latest('id')->firstOrFail();
 
         $this->postJson('/webhooks/evolution/instPromo', $this->aiPayload(
-            'Quiero 2 pargo frito para retirar en el local, me llamo Juan, pago efectivo',
+            'Quiero 2 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
             'promo-wa-1',
         ))->assertOk();
 
@@ -243,7 +250,7 @@ class PromotionPricingAndCatalogTest extends TestCase
             ->last();
 
         $this->assertStringContainsString('Pargo 2x1', $summary);
-        $this->assertStringContainsString('Total: $160.000', $summary);
+        $this->assertStringContainsString('Total: $170.000', $summary);
 
         $this->postJson('/webhooks/evolution/instPromo', $this->aiPayload('Sí', 'promo-wa-2'))
             ->assertOk();
@@ -421,10 +428,11 @@ class PromotionPricingAndCatalogTest extends TestCase
         $category = $this->category($restaurant);
         $product = $this->product($restaurant, $category);
         $this->promotion($restaurant, $product);
+        $this->zone($restaurant);
         $this->fakeWhatsAppAndFallbackAi();
 
         $this->postJson('/webhooks/evolution/instPromo', $this->aiPayload(
-            'Quiero 1 pargo frito para retirar en el local, me llamo Juan, pago efectivo',
+            'Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
             'promo-hint-1',
         ))->assertOk();
 

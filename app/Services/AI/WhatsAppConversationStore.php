@@ -217,6 +217,7 @@ class WhatsAppConversationStore
             'review_reason' => null,
             'pending_clarification' => null,
             'clarification_attempts' => 0,
+            'pending_item_confirmation' => null,
             'subtotal' => 0.0,
             'discount_total' => 0.0,
             'promotion_id' => null,

@@ -167,15 +167,38 @@ class WhatsAppOrderFlowEnhancementsTest extends TestCase
 
         $texts = $this->sentWhatsAppTexts();
 
-        $this->assertTrue($texts->contains(function (string $text): bool {
-            return str_contains($text, '/menu/pizzeria-primer-contacto')
-                && str_contains($text, '*1) Ver el menú digital*')
-                && str_contains($text, '*2) Tomar tu pedido aquí mismo con el asistente*')
-                && str_contains($text, '¿Ya sabes qué quieres?');
+        $this->assertTrue($texts->contains(function (string $text) use ($restaurant): bool {
+            return str_contains($text, '/pedidos/delivery/'.$restaurant->id)
+                && str_contains($text, '*1)* Ver el menú digital completo')
+                && str_contains($text, '*2)* Armar tu pedido aquí mismo por chat')
+                && str_contains($text, '_Responde *1* o *2* para empezar._');
         }));
 
         $this->assertSame(0, Order::query()->count());
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'generativelanguage.googleapis.com'));
+    }
+
+    public function test_first_contact_does_not_promise_ordering_when_closed(): void
+    {
+        $this->fakeAiAndWhatsApp();
+
+        $restaurant = $this->restaurant([
+            'business_name' => 'El Pacífico',
+            'slug' => 'pacifico-cerrado',
+            'status' => 'closed',
+        ]);
+
+        $this->product($restaurant, 'Pizza Mía', 100);
+
+        $this->postJson('/webhooks/evolution/instA', $this->payload('instA', 'Hola', 'closed-1'))
+            ->assertOk()
+            ->assertJsonPath('replied', true);
+
+        $text = (string) $this->sentWhatsAppTexts()->last();
+
+        $this->assertStringContainsString('no estamos recibiendo pedidos', $text);
+        $this->assertStringNotContainsString('*2)* Armar tu pedido', $text);
+        $this->assertStringContainsString('/pedidos/delivery/'.$restaurant->id, $text);
     }
 
     public function test_repeated_greeting_keeps_scripted_flow_instead_of_generic_ai(): void
@@ -194,15 +217,15 @@ class WhatsAppOrderFlowEnhancementsTest extends TestCase
             ->assertJsonPath('used_ai', false);
 
         $first = (string) $this->sentWhatsAppTexts()->last();
-        $this->assertStringContainsString('*1) Ver el menú digital*', $first);
+        $this->assertStringContainsString('*1)* Ver el menú digital completo', $first);
 
         $this->postJson('/webhooks/evolution/instA', $this->payload('instA', 'Hola', 'greet-2'))
             ->assertOk()
             ->assertJsonPath('used_ai', false);
 
         $second = (string) $this->sentWhatsAppTexts()->last();
-        $this->assertStringContainsString('*1) Ver el menú digital*', $second);
-        $this->assertStringContainsString('*2) Tomar tu pedido aquí mismo con el asistente*', $second);
+        $this->assertStringContainsString('*1)* Ver el menú digital completo', $second);
+        $this->assertStringContainsString('*2)* Armar tu pedido aquí mismo por chat', $second);
         $this->assertStringNotContainsString('¿Cómo estás?', $second);
     }
 
@@ -218,7 +241,7 @@ class WhatsAppOrderFlowEnhancementsTest extends TestCase
             ->assertJsonPath('replied', true);
 
         $welcomeSent = $this->sentWhatsAppTexts()->contains(
-            fn (string $text): bool => str_contains($text, '1) Ver el menú digital')
+            fn (string $text): bool => str_contains($text, '1)* Ver el menú digital completo')
         );
 
         $this->assertFalse($welcomeSent);

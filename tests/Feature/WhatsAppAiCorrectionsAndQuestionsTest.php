@@ -186,7 +186,7 @@ class WhatsAppAiCorrectionsAndQuestionsTest extends TestCase
         $this->product($restaurant, 'Ceviche mixto', 42000, 2);
         $this->zone($restaurant);
 
-        $this->send('Quiero 1 pargo frito para retirar en el local', 'fix-dish-1');
+        $this->send('Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123', 'fix-dish-1');
 
         $this->assertSame('Pargo frito', $this->draft($restaurant)['items'][0]['name']);
 

@@ -57,6 +57,16 @@ class WhatsAppConversationManager
         'cancelar', 'cancela', 'cancelar pedido', 'olvidalo', 'olvidar', 'ya no quiero', 'anular',
     ];
 
+    /**
+     * Prefijos que piden sumar otra unidad de un plato ya conocido: "más jugo
+     * natural", "otro jugo", "agrega 2 jugos". Deben procesarse como ítems y no
+     * como respuesta al dato que se está pidiendo (nombre, dirección, etc.).
+     */
+    private const ADDITIVE_ITEM_KEYWORDS = [
+        'mas', 'otro', 'otra', 'otros', 'otras', 'adicional', 'adicionales',
+        'tambien', 'agrega', 'agregar', 'sumale', 'sumar', 'anade', 'anadir',
+    ];
+
     private const STATUS_QUERY_KEYWORDS = [
         'estado', 'estatus', 'seguimiento', 'tracking', 'como va', 'como va mi pedido',
         'en que va', 'donde esta', 'donde va', 'situacion', 'consultar pedido',
@@ -177,6 +187,14 @@ class WhatsAppConversationManager
     {
         $state = $this->store->get($restaurant->id, $recipient);
         $draft = $state['draft'];
+
+        // Este canal opera solo a domicilio. Convertimos borradores antiguos
+        // que hubieran quedado como retiro/mesa para que el resumen y el cierre
+        // siempre sean de domicilio.
+        if (($draft['order_type'] ?? null) === OrderCreationService::ORDER_TYPE_DINE_IN) {
+            $draft['order_type'] = OrderCreationService::ORDER_TYPE_DELIVERY;
+        }
+
         $draft['last_item_change'] = null;
         $draft['last_note_change'] = null;
         $paymentProofRequestedBefore = ! empty($draft['payment_proof_requested']);
@@ -412,6 +430,25 @@ class WhatsAppConversationManager
             $handoffNotice = $this->applyHandoff($restaurant, $draft, $handoffReason);
         }
 
+        // Un nombre de plato suelto después de elegir el primero no se agrega
+        // en silencio: se confirma antes de tocarlo. El cliente pudo escribir
+        // solo el nombre sin indicar si quería otra unidad o si era un dato
+        // del flujo.
+        $pendingItemResponse = $this->handlePendingItemConfirmation(
+            $restaurant,
+            $recipient,
+            $state,
+            $draft,
+            $text,
+            $normalized,
+            $products,
+            $isReceiptMedia,
+        );
+
+        if ($pendingItemResponse !== null) {
+            return $pendingItemResponse;
+        }
+
         // Ambigüedad de plato o variante. Si ya hay una aclaración pendiente,
         // primero intentamos resolverla contra las opciones que se ofrecieron
         // (número, ordinal, abreviatura o parte distintiva del nombre). Solo si
@@ -531,6 +568,40 @@ class WhatsAppConversationManager
             $draft['pending_clarification'] = null;
         }
 
+        // El cliente ya tiene platos en el borrador y escribe únicamente el
+        // nombre de otro plato, sin cantidad ni conector claro ("torta de
+        // chocolate"). No se agrega ni se avanza: se pide confirmación.
+        if (
+            $resolvedClarificationId === null
+            && $draft['items'] !== []
+            && ! $isReceiptMedia
+            && ! $isQuestion
+            && ! $noMoreItems
+            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+            && ! $this->hasItemEditIntent($normalized)
+        ) {
+            $bareProduct = $this->bareProductNameMatch($normalized, $products);
+
+            if ($bareProduct !== null) {
+                $draft['pending_item_confirmation'] = [
+                    'product_id' => (int) $bareProduct->id,
+                    'name' => (string) $bareProduct->name,
+                    'quantity' => 1,
+                ];
+
+                return $this->clarificationResponse(
+                    $restaurant,
+                    $recipient,
+                    $state,
+                    $draft,
+                    $text,
+                    $this->itemConfirmationText($bareProduct),
+                    $handoffNotice,
+                    false,
+                );
+            }
+        }
+
         if ($isReceiptMedia) {
             // El caption de la imagen/documento no debe interpretarse como
             // plato, dirección, nombre ni como cancelación: lo que importa es
@@ -566,7 +637,7 @@ class WhatsAppConversationManager
             } elseif ($isQuestion) {
                 // Pregunta intermedia: no mutamos el borrador. La IA responde
                 // con el contexto del restaurante y retoma el pedido.
-            } elseif ($resolvedClarificationId === null && ! $itemEditIntent && $this->isCustomerField($pendingField) && $this->isDirectAnswer($normalized, $pendingField)) {
+            } elseif ($resolvedClarificationId === null && ! $itemEditIntent && $this->isCustomerField($pendingField) && $this->isDirectAnswer($normalized, $pendingField) && ! $this->requestsMoreItems($normalized, $products)) {
                 if ($this->isDeliveryDetailsContext($draft, $pendingField)) {
                     $this->applyDeliveryDetails($draft, $parsedText, $normalized, $recipient, $zones, $pendingField, $products);
                     $this->applyPayment($draft, $normalized, $paymentMethods);
@@ -652,6 +723,10 @@ class WhatsAppConversationManager
         $this->rememberIdentity($restaurant, $identity, $draft);
 
         $itemsChanged = $this->itemsSignature($draft['items']) !== $itemsSignatureBefore;
+
+        if ($draft['items'] !== [] || $draft['order_type'] !== null) {
+            $draft['order_type'] = OrderCreationService::ORDER_TYPE_DELIVERY;
+        }
 
         $this->recalculate($draft, $restaurant, $products, $zones, $combos);
 
@@ -833,6 +908,8 @@ class WhatsAppConversationManager
             $availabilityText = $this->prependAvailabilityNotice($availabilityText, $availabilityNotice);
         }
 
+        $zonePrompt = $this->zoneSelectionBlock($missing, $zones);
+
         return [
             'draft' => $draft,
             'instruction' => $instruction,
@@ -849,8 +926,8 @@ class WhatsAppConversationManager
             'handoff_notice' => $handoffNotice,
             'active' => $active,
             'next_field' => $active ? $this->firstMissingField($missing) : null,
-            'zone_prompt' => $this->zoneSelectionBlock($missing, $zones),
-            'zone_names' => array_values(array_filter(array_map(
+            'zone_prompt' => $zonePrompt,
+            'zone_names' => $zonePrompt === null ? [] : array_values(array_filter(array_map(
                 static fn ($zone): string => trim((string) $zone->name),
                 $zones
             ))),
@@ -1215,27 +1292,37 @@ class WhatsAppConversationManager
         }
 
         $menuUrl = $context['menu_digital'] ?? null;
+        $ordersAccepted = ($context['pedidos_aceptados'] ?? true) !== false;
 
         $lines = [
-            '*¡Hola! Soy el asistente de '.$name.'.*',
+            '¡Hola! Soy el asistente de *'.$name.'* 🌊',
             '',
-            '¿Qué quieres hacer?',
+            '¿Cómo te gustaría continuar?',
             '',
         ];
 
         if (is_string($menuUrl) && trim($menuUrl) !== '') {
-            $lines[] = '*1) Ver el menú digital*';
+            $lines[] = '*1)* Ver el menú digital completo';
             $lines[] = trim($menuUrl);
         } else {
-            $lines[] = '*1) Ver el menú digital*';
+            $lines[] = '*1)* Ver el menú digital completo';
             $lines[] = 'En la página del restaurante.';
         }
 
         $lines[] = '';
-        $lines[] = '*2) Tomar tu pedido aquí mismo con el asistente*';
+
+        // No prometer que se puede pedir cuando el restaurante está cerrado o
+        // con los pedidos pausados: solo se ofrece revisar el menú.
+        if (! $ordersAccepted) {
+            $lines[] = 'Ahora mismo no estamos recibiendo pedidos.';
+            $lines[] = 'Puedes ir viendo el menú y escribirnos más tarde.';
+
+            return implode("\n", $lines);
+        }
+
+        $lines[] = '*2)* Armar tu pedido aquí mismo por chat';
         $lines[] = '';
-        $lines[] = '_¿Ya sabes qué quieres?_';
-        $lines[] = 'Escríbeme los platos y cantidades y lo armamos.';
+        $lines[] = '_Responde *1* o *2* para empezar._';
 
         return implode("\n", $lines);
     }
@@ -1284,35 +1371,91 @@ class WhatsAppConversationManager
             return 'En este momento no hay platos disponibles. Un encargado te ayudará con tu pedido.';
         }
 
-        $lines = ['*Menú disponible:*'];
-
-        foreach ($products as $product) {
-            $line = '• '.$product->name.' — '.$this->formatMoney((float) $product->price);
-
-            if ($this->productIsSoldOut($product)) {
-                $line .= ' (AGOTADO)';
-            }
-
-            $lines[] = $line;
-        }
+        $lines = ['*Menú disponible*'];
+        $divider = '────────────';
 
         $availableCombos = array_filter($combos, fn ($combo): bool => $combo instanceof Combo && $combo->isOrderable());
 
         if ($availableCombos !== []) {
             $lines[] = '';
-            $lines[] = '*Combos:*';
+            $lines[] = '*Combos y combinaciones*';
+            $lines[] = $divider;
 
             foreach ($availableCombos as $combo) {
-                $lines[] = '• '.$combo->name.' — '.$this->formatMoney((float) $combo->price);
+                $lines[] = '• '.$combo->name.' — *'.$this->formatMoney((float) $combo->price).'*';
+            }
+        }
+
+        $sections = [];
+
+        foreach ($products as $product) {
+            $category = $product->category;
+            $label = trim((string) ($category?->name ?? ''));
+
+            if ($label === '') {
+                $label = 'Otros';
+            } else {
+                $label = mb_strtoupper(mb_substr($label, 0, 1)).mb_substr($label, 1);
+            }
+
+            if (! isset($sections[$label])) {
+                $sections[$label] = [
+                    'label' => $label,
+                    'rank' => $this->menuSectionRank($label),
+                    'order' => (int) ($category?->sort_order ?? PHP_INT_MAX),
+                    'products' => [],
+                ];
+            }
+
+            $sections[$label]['products'][] = $product;
+        }
+
+        uasort($sections, function (array $a, array $b): int {
+            return $a['rank'] <=> $b['rank']
+                ?: $a['order'] <=> $b['order']
+                ?: strcasecmp($a['label'], $b['label']);
+        });
+
+        foreach ($sections as $section) {
+            $lines[] = '';
+            $lines[] = '*'.$section['label'].'*';
+            $lines[] = $divider;
+
+            foreach ($section['products'] as $product) {
+                $line = '• '.$product->name.' — *'.$this->formatMoney((float) $product->price).'*';
+
+                if ($this->productIsSoldOut($product)) {
+                    $line .= ' (AGOTADO)';
+                }
+
+                $lines[] = $line;
             }
         }
 
         $lines[] = '';
-        $lines[] = $availableCombos !== []
-            ? '¿Qué plato o combo quieres pedir y qué cantidad?'
-            : '¿Qué plato quieres pedir y qué cantidad?';
+        $lines[] = '¿Qué deseas pedir y en qué cantidad?';
+        $lines[] = '_Ej: 1 encocado de camarón y 1 limonada natural_';
 
         return implode("\n", $lines);
+    }
+
+    private function menuSectionRank(string $label): int
+    {
+        $normalized = $this->normalize($label);
+
+        if (str_contains($normalized, 'combo') || str_contains($normalized, 'combinacion')) {
+            return 0;
+        }
+
+        if (preg_match('/postre|dulce|torta|helado|reposteria/', $normalized) === 1) {
+            return 4;
+        }
+
+        if (preg_match('/bebida|jugo|limonada|refresco|gaseosa|cafe|batido|coctel|cerveza|agua/', $normalized) === 1) {
+            return 3;
+        }
+
+        return 2;
     }
 
     private function productIsSoldOut(Product $product): bool
@@ -1455,25 +1598,8 @@ class WhatsAppConversationManager
 
     private function applyOrderType(array &$draft, string $normalized, Restaurant $restaurant, array $zones, bool $explicitOnly = false): void
     {
-        if ($this->containsAny($normalized, self::DELIVERY_KEYWORDS)) {
+        if ($draft['items'] !== [] || $draft['order_type'] !== null) {
             $draft['order_type'] = OrderCreationService::ORDER_TYPE_DELIVERY;
-
-            return;
-        }
-
-        $pickupKeywords = $explicitOnly ? self::EXPLICIT_PICKUP_KEYWORDS : self::PICKUP_KEYWORDS;
-
-        if ($this->containsAny($normalized, $pickupKeywords)) {
-            $draft['order_type'] = OrderCreationService::ORDER_TYPE_DINE_IN;
-
-            return;
-        }
-
-        if ($draft['order_type'] === null && $draft['items'] !== []) {
-            $canDeliver = ! $restaurant->delivery_paused && $zones !== [];
-            $draft['order_type'] = $canDeliver
-                ? OrderCreationService::ORDER_TYPE_DELIVERY
-                : OrderCreationService::ORDER_TYPE_DINE_IN;
         }
     }
 
@@ -1510,10 +1636,11 @@ class WhatsAppConversationManager
             }
 
             // "pargo frito con patacones y arroz": "arroz" es un acompañamiento,
-            // no otro plato, y no debe sumar "Arroz marinero" al pedido.
+            // no otro plato, y no debe sumar "Arroz marinero" al pedido. Pero un
+            // "más jugo" o "otro jugo" sí es una solicitud de otra unidad.
             $fullName = $this->normalize((string) $products[$productId]->name);
 
-            if ($this->isGenericComplementAlias((string) $matchedAlias, $fullName, $normalized, $matched)) {
+            if (! $this->hasAdditiveItemKeyword($normalized) && $this->isGenericComplementAlias((string) $matchedAlias, $fullName, $normalized, $matched)) {
                 continue;
             }
 
@@ -1644,6 +1771,25 @@ class WhatsAppConversationManager
             || preg_match(self::ITEM_QUANTITY_PATTERN, $normalized) === 1
             || $this->hasReplacementIntent($normalized)
             || $this->hasOnlyItemIntent($normalized);
+    }
+
+    /**
+     * ¿El cliente pide otra unidad de un plato que existe en el menú?
+     *
+     * @param  array<int, Product>  $products
+     */
+    private function requestsMoreItems(string $normalized, array $products): bool
+    {
+        if ($products === [] || ! $this->hasAdditiveItemKeyword($normalized)) {
+            return false;
+        }
+
+        return $this->matchProductInText($normalized, $products) instanceof Product;
+    }
+
+    private function hasAdditiveItemKeyword(string $normalized): bool
+    {
+        return preg_match('/^\s*(mas|otro|otra|otros|otras|adicional(?:es)?|tambien|agrega(?:r)?|sumale|anade|anadir)\b/u', $normalized) === 1;
     }
 
     private function hasOnlyItemIntent(string $normalized): bool
@@ -2683,29 +2829,9 @@ class WhatsAppConversationManager
 
     private function correctedOrderType(string $normalized): ?string
     {
-        $negatesDelivery = $this->containsAny($normalized, [
-            'no es domicilio', 'no a domicilio', 'no es delivery', 'no es a domicilio',
-            'sin domicilio', 'no quiero domicilio',
-        ]);
-        $negatesPickup = $this->containsAny($normalized, [
-            'no es retirar', 'no es para llevar', 'no retiro', 'no es recoger', 'no recoger',
-        ]);
-        $wantsPickup = ! $negatesPickup && $this->containsAny($normalized, [
-            'retirar', 'retiro', 'recoger', 'recojo', 'para llevar', 'en el local', 'mesa',
-        ]);
-        $wantsDelivery = ! $negatesDelivery && $this->containsAny($normalized, [
-            'domicilio', 'delivery', 'envio', 'enviar', 'a mi casa',
-        ]);
-
-        if ($wantsPickup) {
-            return OrderCreationService::ORDER_TYPE_DINE_IN;
-        }
-
-        if ($wantsDelivery) {
-            return OrderCreationService::ORDER_TYPE_DELIVERY;
-        }
-
-        return null;
+        // El canal solo acepta domicilio; cualquier intento de cambio de
+        // modalidad mantiene el pedido como domicilio.
+        return OrderCreationService::ORDER_TYPE_DELIVERY;
     }
 
     private function itemsSignature(array $items): string
@@ -3677,6 +3803,167 @@ class WhatsAppConversationManager
     }
 
     /**
+     * Resuelve la confirmación pendiente de un plato escrito solo por su
+     * nombre. Hasta que el cliente confirme, agregue una cantidad o lo niegue,
+     * el flujo no avanza.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<int, Product>  $products
+     * @return array<string, mixed>|null
+     */
+    private function handlePendingItemConfirmation(
+        Restaurant $restaurant,
+        string $recipient,
+        array $state,
+        array &$draft,
+        string $text,
+        string $normalized,
+        array $products,
+        bool $isReceiptMedia,
+    ): ?array {
+        $pending = $draft['pending_item_confirmation'] ?? null;
+
+        if (! is_array($pending) || $pending === [] || $isReceiptMedia) {
+            return null;
+        }
+
+        if ($this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+            return null;
+        }
+
+        $product = $products[(int) ($pending['product_id'] ?? 0)] ?? null;
+
+        if (! $product instanceof Product) {
+            $draft['pending_item_confirmation'] = null;
+
+            return null;
+        }
+
+        $quantity = $this->pendingItemConfirmationQuantity(
+            $normalized,
+            max(1, (int) ($pending['quantity'] ?? 1)),
+        );
+
+        if ($quantity !== null) {
+            $this->addItem($draft, $product, max(1, min(self::MAX_QUANTITY, $quantity)));
+            $draft['pending_item_confirmation'] = null;
+
+            return null;
+        }
+
+        if ($this->isNegativeItemConfirmation($normalized)) {
+            $draft['pending_item_confirmation'] = null;
+
+            return $this->clarificationResponse(
+                $restaurant,
+                $recipient,
+                $state,
+                $draft,
+                $text,
+                'Entendido. No agregué *'.$product->name.'*.',
+                null,
+                false,
+            );
+        }
+
+        return $this->clarificationResponse(
+            $restaurant,
+            $recipient,
+            $state,
+            $draft,
+            $text,
+            $this->itemConfirmationText($product),
+            null,
+            false,
+        );
+    }
+
+    private function itemConfirmationText(Product $product): string
+    {
+        return 'Vi que escribiste *'.$product->name.'*, pero necesito confirmar si quieres agregarlo. '
+            .'¿Agrego *1 '.$product->name.'* a tu pedido? Responde *Sí*, *No* o la cantidad (ej. *2*).';
+    }
+
+    /**
+     * Devuelve el plato cuando el mensaje completo es exactamente su nombre (o
+     * un alias único), sin cantidad ni conectores.
+     *
+     * @param  array<int, Product>  $products
+     */
+    private function bareProductNameMatch(string $normalized, array $products): ?Product
+    {
+        if ($normalized === '') {
+            return null;
+        }
+
+        foreach ($this->aliases($products) as $productId => $productAliases) {
+            if (! isset($products[$productId])) {
+                continue;
+            }
+
+            foreach ($productAliases as $alias) {
+                if ($normalized === $alias) {
+                    return $products[$productId];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function isNegativeItemConfirmation(string $normalized): bool
+    {
+        return in_array(trim($normalized), [
+            'no', 'nop', 'nel', 'no gracias', 'no por ahora', 'mejor no', 'ahora no',
+            'dejalo', 'dejalo asi', 'no lo agregues', 'no quiero',
+        ], true);
+    }
+
+    private function pendingItemConfirmationQuantity(string $normalized, int $default): ?int
+    {
+        $normalized = trim($normalized);
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        if (in_array($normalized, self::CONFIRMATION_KEYWORDS, true)) {
+            return $default;
+        }
+
+        if (str_starts_with($normalized, 'si ')) {
+            $rest = trim(substr($normalized, 3));
+
+            if ($rest === '') {
+                return $default;
+            }
+
+            return $this->standaloneQuantity($rest);
+        }
+
+        return $this->standaloneQuantity($normalized);
+    }
+
+    private function standaloneQuantity(string $normalized): ?int
+    {
+        $normalized = trim($normalized);
+
+        if (preg_match('/^(?:x|por)\s*(\d{1,2})$/u', $normalized, $match) === 1) {
+            return max(1, min(self::MAX_QUANTITY, (int) $match[1]));
+        }
+
+        if (preg_match('/^(\d{1,2})$/u', $normalized, $match) === 1) {
+            return max(1, min(self::MAX_QUANTITY, (int) $match[1]));
+        }
+
+        if (isset(self::NUMBER_WORDS[$normalized])) {
+            return max(1, min(self::MAX_QUANTITY, self::NUMBER_WORDS[$normalized]));
+        }
+
+        return null;
+    }
+
+    /**
      * @param  array<int, Product>  $candidates
      */
     private function clarificationResponse(
@@ -3963,16 +4250,14 @@ class WhatsAppConversationManager
             $missing[] = 'items';
         }
 
-        if ($draft['order_type'] === null) {
-            $missing[] = 'order_type';
+        if ($restaurant->deliveryPausedNow() || $zones === []) {
+            $missing[] = 'delivery_unavailable';
+
+            return $missing;
         }
 
-        if ($draft['order_type'] === OrderCreationService::ORDER_TYPE_DELIVERY) {
-            if ($restaurant->delivery_paused) {
-                $missing[] = 'delivery_paused';
-            }
-
-            if ($zones === [] || $draft['zone_id'] === null) {
+        if ($draft['items'] !== []) {
+            if ($draft['zone_id'] === null) {
                 $missing[] = 'zone';
             }
 
@@ -4053,8 +4338,9 @@ class WhatsAppConversationManager
 
         return match ($firstMissing) {
             'items' => 'Pide al cliente que indique los platos y cantidades del menú real. No inventes platos ni precios.',
-            'order_type' => 'Pregunta si el pedido es a domicilio o para retirar en el local.',
-            'delivery_paused' => 'El domicilio está pausado. Ofrece retiro en el local.',
+            'delivery_unavailable' => $restaurant->deliveryPausedNow()
+                ? 'El servicio a domicilio está pausado en este momento. Informa al cliente que no podemos recibir pedidos ahora, sin ofrecer retiro en el local ni listar zonas o tarifas.'
+                : 'No hay zonas de domicilio disponibles. Informa al cliente que no podemos recibir pedidos a domicilio ahora, sin ofrecer retiro en el local ni listar zonas o tarifas.',
             'zone' => 'Pregunta la zona de entrega. Zonas de entrega: '.$this->zonesText($zones).'.',
             'address' => 'Pide la dirección exacta de entrega, incluyendo barrio y una referencia.'
                 .($mapLink !== null ? ' Si el cliente no puede compartir ubicación por WhatsApp, comparte este enlace para que marque el punto exacto en el mapa: '.$mapLink : ''),
@@ -4073,7 +4359,7 @@ class WhatsAppConversationManager
      */
     private function firstMissingField(array $missing): ?string
     {
-        foreach (['items', 'order_type', 'delivery_paused', 'zone', 'address', 'name', 'phone', 'payment_method'] as $field) {
+        foreach (['items', 'delivery_unavailable', 'zone', 'address', 'name', 'phone', 'payment_method'] as $field) {
             if (in_array($field, $missing, true)) {
                 return $field;
             }
@@ -4086,8 +4372,7 @@ class WhatsAppConversationManager
     {
         return match ($field) {
             'items' => 'los platos y cantidades',
-            'order_type' => 'si es domicilio o retiro en el local',
-            'delivery_paused' => 'una alternativa al domicilio',
+            'delivery_unavailable' => 'la disponibilidad del domicilio',
             'zone' => 'la zona de entrega',
             'name' => 'el nombre de quien recibe',
             'phone' => 'el teléfono de contacto',
@@ -4136,43 +4421,30 @@ class WhatsAppConversationManager
         }
 
         $deliveryLines = ['*Datos de entrega:*'];
+        $deliveryLines[] = 'Modalidad: domicilio';
 
-        if ($draft['order_type'] === OrderCreationService::ORDER_TYPE_DELIVERY) {
-            if (trim((string) $draft['customer_name']) !== '') {
-                $deliveryLines[] = 'Cliente: '.$draft['customer_name'];
-            }
+        if (trim((string) $draft['customer_name']) !== '') {
+            $deliveryLines[] = 'Cliente: '.$draft['customer_name'];
+        }
 
-            if (trim((string) $draft['customer_address']) !== '') {
-                $deliveryLines[] = 'Dirección/Referencia: '.$draft['customer_address'];
-            }
+        if (trim((string) $draft['customer_address']) !== '') {
+            $deliveryLines[] = 'Dirección/Referencia: '.$draft['customer_address'];
+        }
 
-            $displayPhone = $this->displayPhone($draft);
+        $displayPhone = $this->displayPhone($draft);
 
-            if ($displayPhone !== '') {
-                $deliveryLines[] = 'Teléfono: '.$displayPhone;
-            }
+        if ($displayPhone !== '') {
+            $deliveryLines[] = 'Teléfono: '.$displayPhone;
+        }
 
-            $zoneName = $this->zoneName($draft['zone_id']);
+        $zoneName = $this->zoneName($draft['zone_id']);
 
-            if ($zoneName !== null) {
-                $deliveryLines[] = 'Zona/Envío: '.$zoneName;
-            }
+        if ($zoneName !== null) {
+            $deliveryLines[] = 'Zona/Envío: '.$zoneName;
+        }
 
-            if ($this->hasDeliveryCoordinates($draft)) {
-                $deliveryLines[] = 'Ubicación: confirmada en el mapa';
-            }
-        } else {
-            $deliveryLines[] = 'Retiro en el local';
-
-            if (trim((string) $draft['customer_name']) !== '') {
-                $deliveryLines[] = 'Cliente: '.$draft['customer_name'];
-            }
-
-            $displayPhone = $this->displayPhone($draft);
-
-            if ($displayPhone !== '') {
-                $deliveryLines[] = 'Teléfono: '.$displayPhone;
-            }
+        if ($this->hasDeliveryCoordinates($draft)) {
+            $deliveryLines[] = 'Ubicación: confirmada en el mapa';
         }
 
         $blocks[] = implode("\n", $deliveryLines);
@@ -4312,6 +4584,10 @@ class WhatsAppConversationManager
             return null;
         }
 
+        if (in_array('delivery_unavailable', $missing, true)) {
+            return null;
+        }
+
         $zones = array_values($zones);
 
         // Paso 1 — solo zona: lista numerada, sin dirección ni enlaces.
@@ -4401,7 +4677,7 @@ class WhatsAppConversationManager
      */
     private function zoneSelectionBlock(array $missing, array $zones): ?string
     {
-        if (! in_array('zone', $missing, true) || $zones === []) {
+        if (in_array('delivery_unavailable', $missing, true) || ! in_array('zone', $missing, true) || $zones === []) {
             return null;
         }
 
@@ -4477,10 +4753,9 @@ class WhatsAppConversationManager
     {
         return match ($field) {
             'items' => '¿Qué platos y cantidades quieres pedir del menú?',
-            'order_type' => '¿Lo quieres para domicilio o para retirar en el local?',
-            'delivery_paused' => 'El domicilio está pausado en este momento. ¿Preferís retirar en el local?',
+            'delivery_unavailable' => 'El servicio a domicilio no está disponible en este momento. No puedo tomar tu pedido ahora; intenta nuevamente más tarde.',
             'zone' => $zones === []
-                ? 'Por ahora no tenemos domicilio disponible. ¿Preferís retirar en el local?'
+                ? 'Por ahora no tenemos domicilio disponible.'
                 : '¿A qué zona lo enviamos?',
             'address' => '¿Cuál es la dirección exacta de entrega? Incluí barrio y una referencia.',
             'name' => '¿A nombre de quién dejamos el pedido?',
@@ -4532,47 +4807,26 @@ class WhatsAppConversationManager
             ? ($draft['payment_proof']['filename'] ?? null)
             : null;
 
-        if ($draft['order_type'] === OrderCreationService::ORDER_TYPE_DELIVERY) {
-            return [
-                'method' => 'createDelivery',
-                'data' => [
-                    'items' => $items,
-                    'zone_id' => (int) $draft['zone_id'],
-                    'customer_name' => (string) $draft['customer_name'],
-                    'customer_phone' => (string) $draft['customer_phone'],
-                    'customer_address' => (string) $draft['customer_address'],
-                    'delivery_latitude' => $draft['delivery_latitude'] ?? null,
-                    'delivery_longitude' => $draft['delivery_longitude'] ?? null,
-                    'delivery_reference' => $draft['delivery_reference'] ?? null,
-                    'notes' => $notes,
-                    'payment_method' => $draft['payment_method'] ?? null,
-                    'payment_proof_path' => $proofPath,
-                    'payment_proof_name' => $proofName,
-                    'idempotency_key' => $idempotencyKey,
-                ],
-                'options' => [
-                    'notify_owner' => false,
-                    'source' => 'whatsapp',
-                ],
-            ];
-        }
-
         return [
-            'method' => 'createDineIn',
+            'method' => 'createDelivery',
             'data' => [
                 'items' => $items,
+                'zone_id' => (int) $draft['zone_id'],
+                'customer_name' => (string) $draft['customer_name'],
+                'customer_phone' => (string) $draft['customer_phone'],
+                'customer_address' => (string) $draft['customer_address'],
+                'delivery_latitude' => $draft['delivery_latitude'] ?? null,
+                'delivery_longitude' => $draft['delivery_longitude'] ?? null,
+                'delivery_reference' => $draft['delivery_reference'] ?? null,
                 'notes' => $notes,
                 'payment_method' => $draft['payment_method'] ?? null,
                 'payment_proof_path' => $proofPath,
                 'payment_proof_name' => $proofName,
-                'customer_phone' => (string) $draft['customer_phone'],
+                'idempotency_key' => $idempotencyKey,
             ],
             'options' => [
-                'idempotency_key' => $idempotencyKey,
                 'notify_owner' => false,
                 'source' => 'whatsapp',
-                'note' => 'Pedido por WhatsApp (retiro en local).',
-                'customer_name' => (string) $draft['customer_name'],
             ],
         ];
     }
@@ -4868,7 +5122,7 @@ class WhatsAppConversationManager
         $blocks[] = implode("\n", $totalLines);
 
         $infoLines = ['*Datos de entrega:*'];
-        $infoLines[] = 'Tipo: '.($order->order_type === OrderCreationService::ORDER_TYPE_DELIVERY ? 'domicilio' : 'retiro en el local');
+        $infoLines[] = 'Tipo: domicilio';
 
         $customerName = trim((string) ($draft['customer_name'] ?? $order->customer_name ?? ''));
 
@@ -5377,6 +5631,7 @@ class WhatsAppConversationManager
     {
         return Product::query()
             ->where('restaurant_id', $restaurant->id)
+            ->with('category')
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()

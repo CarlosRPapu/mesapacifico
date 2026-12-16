@@ -7,6 +7,8 @@
 @php($cashWindowLabel = $restaurant->cashWindowLabel())
 @php($availability = $restaurant->ordersAvailability())
 @php($ordersOpen = $availability['state'] === 'open')
+@php($heroCoverFile = $restaurant->cover_path ? storage_path('app/public/'.$restaurant->cover_path) : null)
+@php($heroCoverUrl = $heroCoverFile ? asset('storage/'.$restaurant->cover_path).'?v='.(file_exists($heroCoverFile) ? filemtime($heroCoverFile) : '1') : null)
 <div class="menu-shell" data-menu-root data-restaurant-id="{{ $restaurant->id }}" data-table-id="{{ $table?->id ?? 0 }}" data-table-token="{{ $table?->token }}" data-slug="{{ $business->slug }}" data-catalog-url="{{ route('public.menu.catalog', $business->slug) }}" data-category="all" data-can-order="{{ $table && $ordersOpen ? '1' : '0' }}" data-service-active="{{ $ordersOpen ? '1' : '0' }}">
     <div class="offline-banner" id="offlineBanner" data-order-queue hidden role="status" aria-live="polite">
         <span class="offline-banner-dot" aria-hidden="true"></span>
@@ -32,50 +34,33 @@
     </header>
 
     <main class="menu-main">
-        <div class="menu-intro-grid">
-            <section class="menu-hero" aria-label="Presentación del restaurante">
-                @if($restaurant->cover_path)
-                    <img src="{{ asset('storage/'.$restaurant->cover_path) }}" alt="{{ $business->name }}" fetchpriority="high" decoding="async">
-                @endif
-                <div class="menu-hero-content">
-                    <span class="eyebrow">Bienvenido a</span>
-                    <h1>{{ $business->name }}</h1>
-                    <p>{{ $restaurant->description ?: 'Descubre nuestros sabores y disfruta una experiencia hecha para compartir.' }}</p>
+        <header class="restaurant-home {{ $restaurant->cover_path ? 'has-media' : 'no-media' }}" data-home-hero aria-label="Presentación del restaurante">
+            <span class="restaurant-home-halo" aria-hidden="true"></span>
+            <div class="restaurant-home-main">
+                <div class="home-status {{ $ordersOpen ? '' : 'is-paused' }}">
+                    <span class="home-status-dot" aria-hidden="true"></span>
+                    <span>{{ $ordersOpen ? 'Recibiendo pedidos' : 'Pedidos pausados' }} · {{ $table ? 'Mesa '.$table->name : 'Menú digital' }}</span>
                 </div>
-            </section>
-
-            <aside class="guest-panel">
+                <h1 class="home-title">{{ $business->name }}</h1>
+                <p class="home-description">{{ $restaurant->description ?: 'Descubre nuestros sabores y disfruta una experiencia hecha para compartir.' }}</p>
+                <div class="home-meta">
+                    <a class="home-delivery-pill" href="{{ route('order.flow.delivery.show', $restaurant->id) }}">
+                        <span class="home-delivery-dot" aria-hidden="true"></span>
+                        Entrega a domicilio · Confirmación por WhatsApp
+                    </a>
+                </div>
+                @unless($ordersOpen)
+                    <p class="home-notice">{{ $availability['message'] }}</p>
+                @endunless
                 <div id="activeOrder" class="active-order hide">
-                    <div>
-                        <span class="eyebrow">Pedido en curso</span>
-                        <strong>Tienes un pedido activo</strong>
-                        <small>Consulta su estado en tiempo real.</small>
-                    </div>
+                    <span>Pedido en curso</span>
                     <a href="#">Ver pedido →</a>
                 </div>
-
-                <div class="welcome-card">
-                    <div class="welcome-icon">✦</div>
-                    <div>
-                        @if(! $ordersOpen)
-                            <strong>Menú disponible para consulta</strong>
-                            <p>{{ $availability['message'] }}</p>
-                        @elseif($table)
-                            <strong>Pide directamente desde {{ $table->name }}</strong>
-                            <p>Explora, agrega lo que quieras y sigue tu pedido sin instalar nada.</p>
-                        @else
-                            <strong>Explora nuestro menú</strong>
-                            <p>Para enviar un pedido, toca el NFC o escanea el QR de tu mesa.</p>
-                        @endif
-                    </div>
-                </div>
-
-                <div class="service-note">
-                    <span class="service-dot"></span>
-                    <div><strong>{{ $ordersOpen ? 'Recibiendo pedidos' : 'No está recibiendo pedidos' }}</strong><small>Información actualizada por el restaurante.</small></div>
-                </div>
-            </aside>
-        </div>
+            </div>
+            @if($heroCoverUrl)
+                <div class="restaurant-home-media" aria-hidden="true" data-hero-media data-hero-cover="{{ $heroCoverUrl }}" style="--hero-cover:url('{{ $heroCoverUrl }}')"></div>
+            @endif
+        </header>
 
         <section class="menu-tools" aria-label="Buscar y filtrar el menú">
             <div class="search-wrap">
@@ -130,7 +115,20 @@
                                     <div class="menu-price">${{ number_format($combo->price,0,',','.') }}</div>
                                 </div>
                             </div>
-                            <button class="add-btn" type="button" data-add-combo="{{ $combo->id }}" aria-label="Agregar {{ $combo->name }}">+</button>
+                            <div class="add-control" data-add-control="{{ $combo->id }}" data-add-kind="combo">
+                                <button class="add-trigger" type="button" data-add-combo="{{ $combo->id }}" aria-label="Agregar {{ $combo->name }}">
+                                    <span class="add-trigger-dot" aria-hidden="true"></span>
+                                    <span class="add-trigger-label">Agregar</span>
+                                </button>
+                                <div class="qty-control hidden" data-qty-bar role="group" aria-label="Cantidad de {{ $combo->name }}">
+                                    <button class="qty-btn" type="button" data-qty-dec-combo="{{ $combo->id }}" aria-label="Quitar una unidad de {{ $combo->name }}">−</button>
+                                    <span class="qty-readout">
+                                        <strong class="qty-value" data-qty-value aria-live="polite">1</strong>
+                                        <small class="qty-caption">en pedido</small>
+                                    </span>
+                                    <button class="qty-btn" type="button" data-qty-inc-combo="{{ $combo->id }}" aria-label="Agregar una unidad de {{ $combo->name }}">+</button>
+                                </div>
+                            </div>
                         </article>
                         <script type="application/json" data-combo-json>{!! json_encode(['id'=>$combo->id,'name'=>$combo->name,'description'=>$combo->description,'price'=>(float)$combo->price,'image'=>$combo->image_path?asset('storage/'.$combo->image_path):null], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP) !!}</script>
                     @endforeach
@@ -207,7 +205,20 @@
                                     @endif
                                 </div>
                             </button>
-                            <button class="add-btn" type="button" data-add-product="{{ $p->id }}" aria-label="Agregar {{ $p->name }}">+</button>
+                            <div class="add-control" data-add-control="{{ $p->id }}" data-add-kind="product">
+                                <button class="add-trigger" type="button" data-add-product="{{ $p->id }}" aria-label="Agregar {{ $p->name }}">
+                                    <span class="add-trigger-dot" aria-hidden="true"></span>
+                                    <span class="add-trigger-label">Agregar</span>
+                                </button>
+                                <div class="qty-control hidden" data-qty-bar role="group" aria-label="Cantidad de {{ $p->name }}">
+                                    <button class="qty-btn" type="button" data-qty-dec-product="{{ $p->id }}" aria-label="Quitar una unidad de {{ $p->name }}">−</button>
+                                    <span class="qty-readout">
+                                        <strong class="qty-value" data-qty-value aria-live="polite">1</strong>
+                                        <small class="qty-caption">en pedido</small>
+                                    </span>
+                                    <button class="qty-btn" type="button" data-qty-inc-product="{{ $p->id }}" aria-label="Agregar una unidad de {{ $p->name }}">+</button>
+                                </div>
+                            </div>
                         </article>
                         <script type="application/json" data-product-json>{!! json_encode(['id'=>$p->id,'name'=>$p->name,'description'=>$p->description,'price'=>(float)$p->price,'image'=>$p->image_path?asset('storage/'.$p->image_path):null,'promotion'=>$p->active_promotion ?? null], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP) !!}</script>
                     @endforeach
@@ -250,4 +261,4 @@
 
 <div id="menuToast" class="menu-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 @endsection
-@push('scripts')@php($menuJsV = @filemtime(public_path('js/menu.js')) ?: '1')@php($paymentJsV = @filemtime(public_path('js/payment-methods.js')) ?: '1')<script src="{{ asset('js/payment-methods.js') }}?v={{ $paymentJsV }}" defer></script><script src="{{ asset('js/menu.js') }}?v={{ $menuJsV }}" defer></script>@endpush
+@push('scripts')@php($menuUiJsV = @filemtime(public_path('js/menu-ui.js')) ?: '1')@php($menuJsV = @filemtime(public_path('js/menu.js')) ?: '1')@php($paymentJsV = @filemtime(public_path('js/payment-methods.js')) ?: '1')<script src="{{ asset('js/payment-methods.js') }}?v={{ $paymentJsV }}" defer></script><script src="{{ asset('js/menu-ui.js') }}?v={{ $menuUiJsV }}" defer></script><script src="{{ asset('js/menu.js') }}?v={{ $menuJsV }}" defer></script>@endpush
