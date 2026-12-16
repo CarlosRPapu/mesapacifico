@@ -52,7 +52,7 @@ El comando `webpush:vapid` genera `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY`. Mant
 
 ### Administrador general
 - Correo: `admin@demo.test`
-- Contraseña: `Cambiar123!`
+- Contraseña: `1234`
 
 ### Restaurante demo
  email: demo.restaurante@example.com
