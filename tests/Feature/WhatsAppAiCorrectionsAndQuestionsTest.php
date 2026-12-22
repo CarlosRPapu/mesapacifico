@@ -958,4 +958,127 @@ class WhatsAppAiCorrectionsAndQuestionsTest extends TestCase
         // No se bloquea el flujo: puede seguir con el pedido.
         $this->assertCount(0, $draft['items']);
     }
+
+    public function test_multiline_order_adds_unambiguous_items_and_only_asks_about_ambiguous_one(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000, 1);
+        $this->product($restaurant, 'Pargo a la plancha', 34000, 2);
+        $this->product($restaurant, 'Limonada natural', 6000, 3);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send("1 pargo\n1 limonada natural", 'multi-1');
+
+        $draft = $this->draft($restaurant);
+        $names = array_column($draft['items'], 'name');
+
+        $this->assertContains('Limonada natural', $names);
+        $this->assertNotContains('Pargo frito', $names);
+        $this->assertNotContains('Pargo a la plancha', $names);
+        $this->assertSame(1, (int) $draft['items'][0]['quantity']);
+        $this->assertNotNull($draft['pending_clarification']);
+        $this->assertEqualsCanonicalizing(
+            ['Pargo frito', 'Pargo a la plancha'],
+            array_column($draft['pending_clarification'], 'name'),
+        );
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('pargo frito', $reply);
+        $this->assertStringContainsString('pargo a la plancha', $reply);
+        $this->assertStringNotContainsString('limonada', $reply);
+
+        $this->send('el frito', 'multi-2');
+
+        $draft = $this->draft($restaurant);
+        $names = array_column($draft['items'], 'name');
+
+        $this->assertContains('Pargo frito', $names);
+        $this->assertContains('Limonada natural', $names);
+        $this->assertCount(2, $draft['items']);
+        $this->assertNull($draft['pending_clarification']);
+    }
+
+    public function test_multiline_order_parses_each_line_as_separate_item(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000, 1);
+        $this->product($restaurant, 'Limonada natural', 6000, 2);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send("1 pargo frito\n2 limonadas", 'multi-ok-1');
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(2, $draft['items']);
+        $this->assertNull($draft['pending_clarification']);
+
+        $items = collect($draft['items'])->keyBy('name');
+
+        $this->assertSame(1, (int) $items['Pargo frito']['quantity']);
+        $this->assertSame(2, (int) $items['Limonada natural']['quantity']);
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('zona', $reply);
+    }
+
+    public function test_human_escalation_sets_needs_human_and_gives_direct_contact_without_manager_phone(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+
+        $this->send('Quiero hablar con el encargado', 'human-direct-1');
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertTrue((bool) ($draft['needs_human'] ?? false));
+        $this->assertTrue((bool) $draft['needs_review']);
+
+        $reply = (string) $this->outgoingTexts()->last();
+
+        $this->assertStringContainsString('+5491199999999', $reply);
+        $this->assertStringNotContainsString('aviso al encargado', strtolower($reply));
+    }
+
+    public function test_ai_human_contact_promise_without_backend_is_replaced_by_direct_contact(): void
+    {
+        $this->fakeAi('Voy a contactar al encargado para que te ayude con eso.');
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+
+        $this->send('¿Tienen servicio para eventos grandes?', 'ai-promise-1');
+
+        $reply = (string) $this->outgoingTexts()->last();
+        $lower = strtolower($reply);
+
+        $this->assertStringNotContainsString('voy a contactar', $lower);
+        $this->assertStringNotContainsString('contactaré al encargado', $lower);
+        $this->assertStringContainsString('+5491199999999', $reply);
+    }
+
+    public function test_help_request_explains_how_to_order_and_use_location_link(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('No entiendo cómo pedir ni cómo usar el enlace', 'help-1');
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('uno por línea', $reply);
+        $this->assertStringContainsString('confirmar ubicación', $reply);
+        $this->assertStringContainsString('dirección', $reply);
+        $this->assertCount(0, $this->draft($restaurant)['items']);
+    }
 }

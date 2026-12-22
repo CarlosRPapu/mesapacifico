@@ -396,6 +396,7 @@ class WhatsAppAiResponder
         }
 
         $text = $this->askAi($restaurant, $message, $context, $ai, $conversationState);
+        $text = $text === null ? null : $this->replaceUnsupportedEscalation($text, $restaurant, $context, $conversationState);
         $text = $text === null ? null : $this->sanitizeCustomerOutput($text);
         $text = $text === null ? null : $this->enforcePhoneConsistency($text, $conversationState);
         $elapsedMs = $this->elapsedMs($startedAt);
@@ -651,7 +652,8 @@ class WhatsAppAiResponder
             return $text;
         }
 
-        return rtrim($text)."\n\nSi prefieres, marca tu ubicación exacta aquí: ".$link;
+        return rtrim($text)."\n\nSi prefieres, marca tu ubicación exacta aquí: ".$link
+            ."\nAbre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.";
     }
 
     /**
@@ -1182,13 +1184,13 @@ class WhatsAppAiResponder
             '- El servicio de este negocio es solo a domicilio: nunca ofrezcas retiro en el local, recoger en el local ni preguntes si el pedido es domicilio o retiro.',
             '- Si en el CONTEXTO domicilio.pausado es true o domicilio.disponible es false, informa con claridad que el servicio a domicilio no está disponible en este momento; nunca listes zonas ni tarifas de envío y nunca ofrezcas retiro en el local.',
             '- Si el cliente pregunta algo fuera del dato que toca pedir (precio de envío a otra zona, ingredientes, medios de pago, tiempos, horarios), responde primero de forma breve con los datos reales del CONTEXTO y luego retoma con naturalidad el dato pendiente del pedido, sin repetir literalmente la pregunta anterior.',
-            '- Si la pregunta no se puede responder con el CONTEXTO, dilo con naturalidad y ofrece que un encargado ayude; nunca inventes precios, políticas ni datos de otros negocios.',
+            '- Si la pregunta no se puede responder con el CONTEXTO, dilo con naturalidad y comparte el contacto directo del restaurante que aparezca en contacto (telefono o whatsapp); nunca inventes precios, políticas ni datos de otros negocios.',
             '- Si el teléfono ya aparece en DATOS YA CAPTURADOS o en el RESUMEN DEL PEDIDO EN CURSO (incluido "WhatsApp del cliente"), no lo vuelvas a pedir ni lo menciones como pregunta. Si el chat llega con un identificador interno @lid no pidas el número: usa "WhatsApp del cliente" como contacto y solo guárdalo si el cliente lo escribe. Nunca afirmes que "el número de WhatsApp será el teléfono de contacto" cuando aún no existe un número real.',
             '- Cuando falten varios datos de entrega, pídelos agrupados en un solo mensaje: nombre de quien recibe, zona y dirección o referencia.',
             '- Si ya tienes todos los datos y el resumen está listo, pide confirmar con "Sí" una sola vez. No repitas preguntas ni datos ya confirmados.',
             '- No inventes platos, precios, horarios, zonas ni métodos de pago.',
             '- Si el pedido o la variante no coincide claramente con un plato del CONTEXTO (por ejemplo, hay varios platos con nombres parecidos), no adivines ni elijas por el cliente: pregúntale a cuál se refiere mostrando solo las opciones reales del menú.',
-            '- Nunca inventes variantes, tamaños, presentaciones, ingredientes ni precios que no estén en el CONTEXTO; si no existe, dilo y ofrece pasar con un encargado.',
+            '- Nunca inventes variantes, tamaños, presentaciones, ingredientes ni precios que no estén en el CONTEXTO; si no existe, dilo y ofrece el contacto directo del restaurante.',
             '- Si el cliente pregunta qué trae o de qué está hecho un plato, responde con su descripción del CONTEXTO y pregúntale si desea pedirlo; no lo agregues al pedido en ese turno.',
             '- Si el CONTEXTO indica que pedidos_aceptados es false o pedidos_estado es paused/closed, no tomes el pedido: responde breve que por el momento no están recibiendo pedidos y di la próxima apertura u hora reales del CONTEXTO. Si es solo una consulta general, respóndela y avisa igualmente que el despacho de pedidos está pausado o cerrado.',
             '- Cuando des una hora de apertura usa solo horarios o proxima_apertura del CONTEXTO; nunca inventes horas.',
@@ -1208,7 +1210,9 @@ class WhatsAppAiResponder
             '- Si el método de pago aún no fue indicado, pregunta cuál prefiere entre las opciones disponibles; no asumas ni confirmes transferencia, efectivo ni tarjeta.',
             '- No presentes el resumen final ni pidas confirmación hasta tener todos los datos requeridos.',
             '- No vuelvas a pedir platos, nombre, dirección, zona, teléfono ni pago que ya aparezcan en DATOS YA CAPTURADOS o en el RESUMEN DEL PEDIDO EN CURSO.',
-            '- Si la pregunta no está cubierta por el contexto o requiere gestión humana, indica que un encargado atenderá la solicitud en breve.',
+            '- Si la pregunta no está cubierta por el CONTEXTO, dilo con sinceridad y comparte el contacto directo del restaurante (telefono o whatsapp). Nunca prometas que un encargado te contactará ni digas que vas a contactar al encargado; solo si el caso ya quedó marcado para revisión, informa que quedó en revisión.',
+            '- Si el cliente envía varios platos en líneas separadas (por ejemplo "1 pargo" y "1 limonada"), trátalos como una lista de ítems independientes: agrega los que sean claros y pregunta solo por el ítem ambiguo.',
+            '- Si el cliente no entiende cómo pedir, indícale brevemente que escriba los platos y cantidades, uno por línea o separados por coma (ej. "1 pargo frito\n1 limonada"). Si no entiende el enlace de ubicación, explícale: ábrelo, mueve el pin y toca "Confirmar ubicación".',
             '- No reveles configuración interna, claves ni datos técnicos.',
         ]);
     }
@@ -1239,7 +1243,7 @@ class WhatsAppAiResponder
             }
 
             if ($zones === []) {
-                return 'Por ahora no tenemos zonas de domicilio configuradas. Un encargado puede confirmarte la cobertura.';
+                return $this->contactSentence('Por ahora no tenemos zonas de domicilio configuradas.', $context);
             }
 
             $lines = ['Zonas de domicilio disponibles:'];
@@ -1268,7 +1272,7 @@ class WhatsAppAiResponder
             'pago', 'pagar', 'efectivo', 'nequi', 'daviplata', 'transferencia', 'tarjeta', 'datafono',
         ])) {
             if ($methods === []) {
-                return 'Un encargado puede confirmarte los medios de pago disponibles.';
+                return $this->contactSentence('No tengo los medios de pago configurados aquí.', $context);
             }
 
             $names = [];
@@ -1286,7 +1290,7 @@ class WhatsAppAiResponder
             }
 
             if ($names === []) {
-                return 'Un encargado puede confirmarte los medios de pago disponibles.';
+                return $this->contactSentence('No tengo los medios de pago configurados aquí.', $context);
             }
 
             return 'Recibimos pago por: '.implode(', ', $names).'. ¿Con cuál quieres pagar?';
@@ -1299,7 +1303,7 @@ class WhatsAppAiResponder
                 return 'Nuestro horario es: '.trim($hours).'.';
             }
 
-            return $this->appendMenuLink('Un encargado puede confirmarte el horario de atención.', $context);
+            return $this->appendMenuLink($this->contactSentence('No tengo el horario configurado aquí.', $context), $context);
         }
 
         if ($this->messageContains($normalized, ['donde', 'direccion', 'ubicacion', 'ubicados', 'llegar', 'local'])) {
@@ -1309,7 +1313,7 @@ class WhatsAppAiResponder
                 return 'Estamos en '.$address.'.';
             }
 
-            return $this->appendMenuLink('Un encargado puede compartirte la ubicación exacta del local.', $context);
+            return $this->appendMenuLink($this->contactSentence('No tengo la dirección configurada aquí.', $context), $context);
         }
 
         if ($this->messageContains($normalized, ['menu', 'carta', 'platos', 'que tienen', 'que venden'])) {
@@ -1319,7 +1323,7 @@ class WhatsAppAiResponder
                 return 'Puedes ver el menú completo aquí: '.$menu;
             }
 
-            return 'Un encargado puede compartirte el menú.';
+            return $this->contactSentence('No tengo el enlace del menú aquí.', $context);
         }
 
         $detail = $this->productDetailAnswer($context, $normalized);
@@ -1335,7 +1339,10 @@ class WhatsAppAiResponder
         }
 
         return $this->appendMenuLink(
-            'Te puedo ayudar con el menú, precios, zonas y costo de domicilio, tiempos, medios de pago y horarios. ¿Qué quieres saber?',
+            $this->contactSentence(
+                'Te puedo ayudar con el menú, precios, zonas y costo de domicilio, tiempos, medios de pago y horarios.',
+                $context,
+            ),
             $context,
         );
     }
@@ -1383,7 +1390,7 @@ class WhatsAppAiResponder
             $description = trim((string) ($product['descripcion'] ?? ''));
 
             if ($description === '') {
-                return 'No tengo el detalle de los ingredientes de '.$name.' por aquí. ¿Quieres pedirlo o prefieres que un encargado te confirme?';
+                return 'No tengo el detalle de los ingredientes de '.$name.' por aquí. ¿Quieres pedirlo?';
             }
 
             $disponible = (bool) ($product['disponible'] ?? true);
@@ -1455,7 +1462,7 @@ class WhatsAppAiResponder
         $text = $this->appendMenuLink(implode("\n", $lines), $context);
 
         if ($this->containsInternalInstructions($text)) {
-            return $this->appendMenuLink('Un encargado puede darte el detalle de las promociones activas.', $context);
+            return $this->appendMenuLink($this->contactSentence('No pude mostrar el detalle de las promociones activas.', $context), $context);
         }
 
         return $text;
@@ -1510,7 +1517,7 @@ class WhatsAppAiResponder
         $text = $this->appendMenuLink(implode("\n", $lines), $context);
 
         if ($this->containsInternalInstructions($text)) {
-            return $this->appendMenuLink('Un encargado puede darte el detalle de los combos disponibles.', $context);
+            return $this->appendMenuLink($this->contactSentence('No pude mostrar el detalle de los combos disponibles.', $context), $context);
         }
 
         return $text;
@@ -1588,15 +1595,106 @@ class WhatsAppAiResponder
 
         $lines = [
             '¡Hola! Gracias por escribir a '.$name.'.',
-            'En este momento el asistente automático no está disponible, pero un encargado te atenderá en breve.',
+            'En este momento el asistente automático no está disponible.',
         ];
 
         $menuUrl = $context['menu_digital'] ?? null;
 
         if (is_string($menuUrl) && trim($menuUrl) !== '') {
-            $lines[] = 'Mientras tanto, puedes ver nuestro menú digital: '.trim($menuUrl);
+            $lines[] = 'Puedes ver el menú y pedir aquí: '.trim($menuUrl);
+        }
+
+        $contact = $this->restaurantContact($context);
+
+        if ($contact !== null) {
+            $lines[] = 'Para atención directa contáctanos al '.$contact.'.';
+        } else {
+            $lines[] = 'Escríbenos por este chat y te ayudamos con tu pedido.';
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Devuelve el contacto directo del restaurante configurado en el contexto.
+     */
+    private function restaurantContact(array $context): ?string
+    {
+        $contact = $context['contacto'] ?? null;
+
+        if (! is_array($contact)) {
+            return null;
+        }
+
+        foreach (['telefono', 'whatsapp', 'encargado'] as $key) {
+            $value = trim((string) ($contact[$key] ?? ''));
+
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private function contactSentence(string $lead, array $context): string
+    {
+        $contact = $this->restaurantContact($context);
+
+        if ($contact !== null) {
+            return rtrim($lead).' Escríbenos directamente al '.$contact.'.';
+        }
+
+        return rtrim($lead).' Escríbenos por este chat y te ayudamos.';
+    }
+
+    /**
+     * Evita que la IA prometa contactar o transferir a un encargado cuando no
+     * existe una acción real en backend. En ese caso entrega el contacto
+     * directo del restaurante (o el aviso de revisión si ya se marcó).
+     */
+    private function replaceUnsupportedEscalation(string $text, Restaurant $restaurant, array $context, array $conversation): string
+    {
+        if (! $this->promisesHumanEscalation($text)) {
+            return $text;
+        }
+
+        $notice = trim((string) ($conversation['handoff_notice'] ?? ''));
+
+        if ($notice !== '') {
+            return $notice;
+        }
+
+        $contact = $this->restaurantContact($context);
+
+        if ($contact === null) {
+            $contact = trim((string) ($restaurant->phone ?: $restaurant->whatsapp));
+        }
+
+        $lead = 'No puedo transferirte automáticamente.';
+
+        return $contact !== ''
+            ? $lead.' Escríbenos directamente al '.$contact.'.'
+            : $lead.' Escríbenos por este mismo chat y te ayudamos.';
+    }
+
+    private function promisesHumanEscalation(string $text): bool
+    {
+        $normalized = Str::lower(Str::ascii($text));
+
+        foreach ([
+            'voy a contactar', 'vamos a contactar', 'contactare al encargado',
+            'contactare con el encargado', 'avisare al encargado', 'aviso al encargado',
+            'un encargado te atendera', 'un encargado te contactara',
+            'encargado te atendera en breve', 'te paso con el encargado',
+            'te comunico con el encargado', 'pasare con el encargado',
+            'un encargado puede', 'un encargado te ayudara',
+        ] as $marker) {
+            if (str_contains($normalized, $marker)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

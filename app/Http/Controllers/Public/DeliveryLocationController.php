@@ -72,6 +72,34 @@ class DeliveryLocationController extends Controller
 
         $latitude = $draft['delivery_latitude'] ?? $restaurant->latitude;
         $longitude = $draft['delivery_longitude'] ?? $restaurant->longitude;
+        $hasConfirmed = is_numeric($draft['delivery_latitude'] ?? null)
+            && is_numeric($draft['delivery_longitude'] ?? null);
+        $reference = trim((string) ($draft['delivery_reference'] ?? ''));
+        $locationCode = trim((string) ($draft['delivery_location_code'] ?? ''));
+
+        if ($hasConfirmed && $locationCode === '' && $recipient !== '') {
+            $locationCode = $this->locationCode(
+                (int) $restaurant->id,
+                $recipient,
+                (float) $draft['delivery_latitude'],
+                (float) $draft['delivery_longitude'],
+            );
+        }
+
+        $locationSummary = $hasConfirmed
+            ? $this->locationSummary($draft, $locationCode, $reference)
+            : '';
+        $waBase = $this->whatsappBaseUrl($restaurant);
+        $whatsappUrl = $hasConfirmed
+            ? $this->whatsappMessageUrl(
+                $waBase,
+                $locationSummary."\nYa confirmé mi ubicación en el mapa. Continúo con mi pedido.",
+            )
+            : null;
+        $whatsappTextUrl = $this->whatsappMessageUrl(
+            $waBase,
+            'Hola, no pude usar el mapa. Mi dirección y referencia son:'.($reference !== '' ? ' '.$reference : ' '),
+        );
 
         return view('public.delivery_location', [
             'restaurant' => $restaurant,
@@ -79,10 +107,14 @@ class DeliveryLocationController extends Controller
             'storeUrl' => $request->fullUrl(),
             'defaultLat' => is_numeric($latitude) ? (float) $latitude : null,
             'defaultLng' => is_numeric($longitude) ? (float) $longitude : null,
-            'hasConfirmed' => is_numeric($draft['delivery_latitude'] ?? null)
-                && is_numeric($draft['delivery_longitude'] ?? null),
-            'reference' => (string) ($draft['delivery_reference'] ?? ''),
+            'hasConfirmed' => $hasConfirmed,
+            'reference' => $reference,
             'saved' => (bool) session('location_saved', false),
+            'locationCode' => $locationCode,
+            'locationSummary' => $locationSummary,
+            'waBase' => $waBase,
+            'whatsappUrl' => $whatsappUrl,
+            'whatsappTextUrl' => $whatsappTextUrl,
         ]);
     }
 
@@ -133,6 +165,10 @@ class DeliveryLocationController extends Controller
             $draft['delivery_reference'] = $reference;
         }
 
+        if (trim((string) ($draft['delivery_location_code'] ?? '')) === '') {
+            $draft['delivery_location_code'] = $this->locationCode((int) $restaurant->id, $recipient, $latitude, $longitude);
+        }
+
         $state['draft'] = $draft;
         $store->put($restaurant->id, $recipient, $state);
 
@@ -147,13 +183,29 @@ class DeliveryLocationController extends Controller
             $whatsapp,
         );
 
+        $locationCode = (string) ($draft['delivery_location_code'] ?? '');
+        $savedReference = trim((string) ($draft['delivery_reference'] ?? ''));
+        $whatsappUrl = $this->whatsappMessageUrl(
+            $this->whatsappBaseUrl($restaurant),
+            $this->locationSummary($draft, $locationCode, $savedReference)
+                ."\nYa confirmé mi ubicación en el mapa. Continúo con mi pedido.",
+        );
+
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
                 'latitude' => $latitude,
                 'longitude' => $longitude,
+                'location_code' => $locationCode,
+                'whatsapp_url' => $whatsappUrl,
                 'order_id' => $order?->id,
             ]);
+        }
+
+        if ($whatsappUrl !== null) {
+            return redirect()
+                ->away($whatsappUrl)
+                ->with('location_saved', true);
         }
 
         return redirect()
@@ -205,6 +257,54 @@ class DeliveryLocationController extends Controller
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    private function locationCode(int $restaurantId, string $recipient, float $latitude, float $longitude): string
+    {
+        $seed = $restaurantId.'|'.strtolower(trim($recipient)).'|'
+            .number_format($latitude, 7, '.', '').'|'.number_format($longitude, 7, '.', '');
+
+        return 'UBI-'.strtoupper(substr(hash('sha256', $seed), 0, 6));
+    }
+
+    private function locationSummary(array $draft, string $locationCode, string $reference): string
+    {
+        $lines = ['Ubicación confirmada'];
+        $lines[] = 'Código de ubicación: '.($locationCode !== '' ? $locationCode : 'N/D');
+
+        if ($reference !== '') {
+            $lines[] = 'Referencia: '.$reference;
+        }
+
+        $lines[] = 'Coordenadas: '
+            .number_format((float) ($draft['delivery_latitude'] ?? 0), 6, '.', '')
+            .', '
+            .number_format((float) ($draft['delivery_longitude'] ?? 0), 6, '.', '');
+
+        return implode("\n", $lines);
+    }
+
+    private function whatsappBaseUrl(Restaurant $restaurant): ?string
+    {
+        $raw = trim((string) ($restaurant->whatsapp ?: $restaurant->phone));
+
+        if ($raw === '') {
+            return null;
+        }
+
+        $link = app(\App\Services\WhatsApp\Drivers\WaMeLinkDriver::class)->link($raw, '');
+        $base = explode('?', $link)[0] ?? '';
+
+        return $base !== '' ? $base : null;
+    }
+
+    private function whatsappMessageUrl(?string $base, string $message): ?string
+    {
+        if ($base === null || trim($base) === '') {
+            return null;
+        }
+
+        return $base.'?'.http_build_query(['text' => $message]);
     }
 
     private function updateExistingOrder(

@@ -214,6 +214,7 @@ class WhatsAppConversationStore
             'cash_requested' => false,
             'notes' => null,
             'needs_review' => false,
+            'needs_human' => false,
             'review_reason' => null,
             'pending_clarification' => null,
             'clarification_attempts' => 0,

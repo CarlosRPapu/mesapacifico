@@ -423,6 +423,45 @@ class WhatsAppConversationManager
             ];
         }
 
+        // Ayuda breve para clientes que no entienden cómo pedir o cómo usar el
+        // enlace de ubicación. No muta el borrador ni pierde el pedido en curso.
+        if ($this->isHelpRequest($normalized) && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+            $helpText = $this->helpText($draft);
+
+            $state['draft'] = $draft;
+            $state['turns'][] = [
+                'role' => 'user',
+                'content' => $text,
+                'at' => now()->toIso8601String(),
+            ];
+            $state['turns'] = array_slice($state['turns'], -24);
+            $this->store->put($restaurant->id, $recipient, $state);
+
+            return [
+                'draft' => $draft,
+                'instruction' => '',
+                'summary' => null,
+                'fallback_text' => $helpText,
+                'closed_text' => null,
+                'order' => null,
+                'confirmation_text' => null,
+                'status_response' => $helpText,
+                'welcome_text' => null,
+                'menu_text' => null,
+                'availability_text' => null,
+                'availability_notice' => null,
+                'handoff_notice' => null,
+                'active' => $this->isActiveDraft($draft) && ! $this->isCompleted($draft),
+                'next_field' => null,
+                'zone_prompt' => null,
+                'zone_names' => [],
+                'pending_question' => false,
+                'map_link' => null,
+                'history_text' => $this->historyText($state['turns']),
+                'turns' => $state['turns'],
+            ];
+        }
+
         // Petición explícita de humano (o solicitud fuera de lo común): se
         // marca el pedido para revisión y se avisa al encargado sin bloquear el
         // resto del flujo.
@@ -452,43 +491,157 @@ class WhatsAppConversationManager
             return $pendingItemResponse;
         }
 
-        // Ambigüedad de plato o variante. Si ya hay una aclaración pendiente,
-        // primero intentamos resolverla contra las opciones que se ofrecieron
-        // (número, ordinal, abreviatura o parte distintiva del nombre). Solo si
-        // no logra emparejarse con una única opción se vuelve a preguntar. Si
-        // no hay pendiente, se detecta una nueva ambigüedad sobre el menú.
-        $pendingClarification = is_array($draft['pending_clarification'] ?? null)
-            ? $draft['pending_clarification']
-            : [];
-
-        $isClarificationAnswer = $pendingClarification !== []
-            && ! $isQuestion
-            && ! $isReceiptMedia
-            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS);
-
+        // Pedidos escritos en varias líneas ("1 pargo\n1 limonada"): cada
+        // línea es un ítem independiente. Los ítems claros se agregan y solo
+        // se pide aclarar el que resulte ambiguo, conservando el resto.
+        $multilineParsed = false;
         $resolvedClarificationId = null;
+        $pendingFieldBeforeMessage = $this->firstMissingField($missingBefore);
 
-        if ($isClarificationAnswer) {
-            $resolved = $this->resolvePendingClarification($normalized, $pendingClarification, $products);
+        if (
+            empty($draft['pending_clarification'])
+            && ! $isReceiptMedia
+            && ! $isQuestion
+            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+            && ! $this->hasItemEditIntent($normalized)
+            && ($draft['last_order'] === null || ! $this->hasOrderIntent($normalized))
+        ) {
+            $orderLines = $this->multilineOrderLines($parsedText);
+            $multilineEntries = $orderLines === []
+                ? []
+                : $this->multilineOrderEntries($orderLines, $products, $combos, $pendingFieldBeforeMessage, $draft);
 
-            if ($resolved !== null) {
-                // La respuesta apunta sin ambigüedad a una de las opciones:
-                // se agrega el plato correcto y se limpia la aclaración.
-                $this->addItem($draft, $resolved['product'], $resolved['quantity']);
-                $draft['pending_clarification'] = null;
-                $draft['clarification_attempts'] = 0;
-                $draft['idempotency_key'] ??= 'wa-ai-'.$restaurant->id.'-'.Str::uuid();
-                $resolvedClarificationId = (int) $resolved['product']->id;
-            } else {
-                $pendingProducts = $this->pendingClarificationProducts($pendingClarification, $products);
+            if ($multilineEntries !== []) {
+                $addedAny = false;
+                $ambiguousEntry = null;
 
-                if ($pendingProducts === []) {
-                    // La aclaración quedó obsoleta (el plato ya no existe).
+                foreach ($multilineEntries as $entry) {
+                    if ($entry['candidates'] !== []) {
+                        $ambiguousEntry ??= $entry;
+
+                        continue;
+                    }
+
+                    $signatureBefore = $this->itemsSignature($draft['items']);
+                    $this->applyItems($draft, $entry['normalized'], $products, $restaurant, true);
+                    $this->applyCombos($draft, $entry['normalized'], $combos, $restaurant, true);
+
+                    if ($this->itemsSignature($draft['items']) !== $signatureBefore) {
+                        $addedAny = true;
+                    }
+                }
+
+                if ($addedAny) {
+                    $draft['order_type'] = OrderCreationService::ORDER_TYPE_DELIVERY;
+                    $draft['idempotency_key'] ??= 'wa-ai-'.$restaurant->id.'-'.Str::uuid();
+                }
+
+                if ($ambiguousEntry !== null) {
+                    $draft['pending_clarification'] = array_map(
+                        static fn (Product $product): array => ['id' => (int) $product->id, 'name' => (string) $product->name],
+                        $ambiguousEntry['candidates'],
+                    );
+                    $draft['clarification_attempts'] = 0;
+
+                    $reply = $this->clarificationText($ambiguousEntry['candidates']);
+
+                    if ($addedAny) {
+                        $reply = "Anoté los demás productos.\n".$reply;
+                    }
+
+                    return $this->clarificationResponse(
+                        $restaurant,
+                        $recipient,
+                        $state,
+                        $draft,
+                        $text,
+                        $reply,
+                        $handoffNotice,
+                    );
+                }
+
+                $multilineParsed = true;
+                $pendingField = $pendingFieldBeforeMessage;
+            }
+        }
+
+        if (! $multilineParsed) {
+            // Ambigüedad de plato o variante. Si ya hay una aclaración pendiente,
+            // primero intentamos resolverla contra las opciones que se ofrecieron
+            // (número, ordinal, abreviatura o parte distintiva del nombre). Solo si
+            // no logra emparejarse con una única opción se vuelve a preguntar. Si
+            // no hay pendiente, se detecta una nueva ambigüedad sobre el menú.
+            $pendingClarification = is_array($draft['pending_clarification'] ?? null)
+                ? $draft['pending_clarification']
+                : [];
+
+            $isClarificationAnswer = $pendingClarification !== []
+                && ! $isQuestion
+                && ! $isReceiptMedia
+                && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS);
+
+            if ($isClarificationAnswer) {
+                $resolved = $this->resolvePendingClarification($normalized, $pendingClarification, $products);
+
+                if ($resolved !== null) {
+                    // La respuesta apunta sin ambigüedad a una de las opciones:
+                    // se agrega el plato correcto y se limpia la aclaración.
+                    $this->addItem($draft, $resolved['product'], $resolved['quantity']);
                     $draft['pending_clarification'] = null;
                     $draft['clarification_attempts'] = 0;
+                    $draft['idempotency_key'] ??= 'wa-ai-'.$restaurant->id.'-'.Str::uuid();
+                    $resolvedClarificationId = (int) $resolved['product']->id;
                 } else {
-                    $attempts = (int) ($draft['clarification_attempts'] ?? 0) + 1;
-                    $draft['clarification_attempts'] = $attempts;
+                    $pendingProducts = $this->pendingClarificationProducts($pendingClarification, $products);
+
+                    if ($pendingProducts === []) {
+                        // La aclaración quedó obsoleta (el plato ya no existe).
+                        $draft['pending_clarification'] = null;
+                        $draft['clarification_attempts'] = 0;
+                    } else {
+                        $attempts = (int) ($draft['clarification_attempts'] ?? 0) + 1;
+                        $draft['clarification_attempts'] = $attempts;
+
+                        if ($attempts >= 2) {
+                            // El cliente insiste sin aclarar: se pasa al encargado.
+                            $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.');
+                            $draft['pending_clarification'] = null;
+                            $draft['clarification_attempts'] = 0;
+
+                            return $this->clarificationResponse(
+                                $restaurant,
+                                $recipient,
+                                $state,
+                                $draft,
+                                $text,
+                                $escalated ?? 'Dejo tu caso en revisión en el restaurante.',
+                                null,
+                                false,
+                            );
+                        }
+
+                        // Sigue ambigua o no coincide con las opciones: se repite
+                        // la misma pregunta con las mismas opciones.
+                        return $this->clarificationResponse(
+                            $restaurant,
+                            $recipient,
+                            $state,
+                            $draft,
+                            $text,
+                            $this->clarificationText($pendingProducts),
+                            $handoffNotice,
+                        );
+                    }
+                }
+            }
+
+            if ($resolvedClarificationId === null) {
+                // Ambigüedad de plato o variante: preguntar cuál corresponde antes
+                // de agregar algo que no está claro, sin inventar ni reiniciar.
+                $clarificationCandidates = $this->clarificationCandidates($normalized, $products, $missingBefore, $isQuestion, $isReceiptMedia);
+
+                if ($clarificationCandidates !== []) {
+                    $attempts = (int) ($draft['clarification_attempts'] ?? 0);
 
                     if ($attempts >= 2) {
                         // El cliente insiste sin aclarar: se pasa al encargado.
@@ -502,40 +655,54 @@ class WhatsAppConversationManager
                             $state,
                             $draft,
                             $text,
-                            $escalated ?? 'Te paso con el encargado del local para aclarar tu pedido.',
+                            $escalated ?? 'Dejo tu caso en revisión en el restaurante.',
                             null,
                             false,
                         );
                     }
 
-                    // Sigue ambigua o no coincide con las opciones: se repite
-                    // la misma pregunta con las mismas opciones.
+                    $draft['clarification_attempts'] = 0;
+                    $draft['pending_clarification'] = array_map(
+                        static fn (Product $product): array => ['id' => (int) $product->id, 'name' => (string) $product->name],
+                        $clarificationCandidates,
+                    );
+
                     return $this->clarificationResponse(
                         $restaurant,
                         $recipient,
                         $state,
                         $draft,
                         $text,
-                        $this->clarificationText($pendingProducts),
+                        $this->clarificationText($clarificationCandidates),
                         $handoffNotice,
                     );
                 }
+
+                // Sin ambigüedad, se limpia cualquier aclaración previa.
+                $draft['clarification_attempts'] = 0;
+                $draft['pending_clarification'] = null;
             }
-        }
 
-        if ($resolvedClarificationId === null) {
-            // Ambigüedad de plato o variante: preguntar cuál corresponde antes
-            // de agregar algo que no está claro, sin inventar ni reiniciar.
-            $clarificationCandidates = $this->clarificationCandidates($normalized, $products, $missingBefore, $isQuestion, $isReceiptMedia);
+            // El cliente ya tiene platos en el borrador y escribe únicamente el
+            // nombre de otro plato, sin cantidad ni conector claro ("torta de
+            // chocolate"). No se agrega ni se avanza: se pide confirmación.
+            if (
+                $resolvedClarificationId === null
+                && $draft['items'] !== []
+                && ! $isReceiptMedia
+                && ! $isQuestion
+                && ! $noMoreItems
+                && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+                && ! $this->hasItemEditIntent($normalized)
+            ) {
+                $bareProduct = $this->bareProductNameMatch($normalized, $products);
 
-            if ($clarificationCandidates !== []) {
-                $attempts = (int) ($draft['clarification_attempts'] ?? 0);
-
-                if ($attempts >= 2) {
-                    // El cliente insiste sin aclarar: se pasa al encargado.
-                    $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.');
-                    $draft['pending_clarification'] = null;
-                    $draft['clarification_attempts'] = 0;
+                if ($bareProduct !== null) {
+                    $draft['pending_item_confirmation'] = [
+                        'product_id' => (int) $bareProduct->id,
+                        'name' => (string) $bareProduct->name,
+                        'quantity' => 1,
+                    ];
 
                     return $this->clarificationResponse(
                         $restaurant,
@@ -543,65 +710,11 @@ class WhatsAppConversationManager
                         $state,
                         $draft,
                         $text,
-                        $escalated ?? 'Te paso con el encargado del local para aclarar tu pedido.',
-                        null,
+                        $this->itemConfirmationText($bareProduct),
+                        $handoffNotice,
                         false,
                     );
                 }
-
-                $draft['clarification_attempts'] = 0;
-                $draft['pending_clarification'] = array_map(
-                    static fn (Product $product): array => ['id' => (int) $product->id, 'name' => (string) $product->name],
-                    $clarificationCandidates,
-                );
-
-                return $this->clarificationResponse(
-                    $restaurant,
-                    $recipient,
-                    $state,
-                    $draft,
-                    $text,
-                    $this->clarificationText($clarificationCandidates),
-                    $handoffNotice,
-                );
-            }
-
-            // Sin ambigüedad, se limpia cualquier aclaración previa.
-            $draft['clarification_attempts'] = 0;
-            $draft['pending_clarification'] = null;
-        }
-
-        // El cliente ya tiene platos en el borrador y escribe únicamente el
-        // nombre de otro plato, sin cantidad ni conector claro ("torta de
-        // chocolate"). No se agrega ni se avanza: se pide confirmación.
-        if (
-            $resolvedClarificationId === null
-            && $draft['items'] !== []
-            && ! $isReceiptMedia
-            && ! $isQuestion
-            && ! $noMoreItems
-            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
-            && ! $this->hasItemEditIntent($normalized)
-        ) {
-            $bareProduct = $this->bareProductNameMatch($normalized, $products);
-
-            if ($bareProduct !== null) {
-                $draft['pending_item_confirmation'] = [
-                    'product_id' => (int) $bareProduct->id,
-                    'name' => (string) $bareProduct->name,
-                    'quantity' => 1,
-                ];
-
-                return $this->clarificationResponse(
-                    $restaurant,
-                    $recipient,
-                    $state,
-                    $draft,
-                    $text,
-                    $this->itemConfirmationText($bareProduct),
-                    $handoffNotice,
-                    false,
-                );
             }
         }
 
@@ -633,7 +746,13 @@ class WhatsAppConversationManager
             // actualizamos ese campo con su respuesta y reconocemos solo datos
             // explícitos del mismo turno. No se vuelve a detectar platos, así
             // una dirección no se interpreta como un producto nuevo.
-            if ($noMoreItems) {
+            if ($multilineParsed) {
+                // Los ítems de cada línea ya se procesaron arriba; solo se
+                // sincroniza el tipo de entrega y los datos explícitos.
+                $this->applyOrderType($draft, $normalized, $restaurant, $zones);
+                $this->applyPayment($draft, $normalized, $paymentMethods);
+                $this->applyNotes($draft, $normalized, $products);
+            } elseif ($noMoreItems) {
                 // El cliente ya no quiere agregar más platos: conservamos el
                 // carrito y avanzamos al tipo de entrega o a los datos que
                 // falten, sin reiniciar ni volver a pedir el menú.
@@ -881,7 +1000,7 @@ class WhatsAppConversationManager
             && ! $this->isCompleted($draft)
             && $this->wantsMenuOrder($normalized)
         ) {
-            $menuText = $this->menuText($this->menuProducts($restaurant), $combos);
+            $menuText = $this->menuText($this->menuProducts($restaurant), $combos, $this->restaurantContactPhone($restaurant));
         }
 
         $state['draft'] = $draft;
@@ -937,6 +1056,7 @@ class WhatsAppConversationManager
             'pending_question' => $isQuestion,
             'pending_field_before' => $pendingFieldBefore,
             'pending_field_answered' => $pendingFieldAnswered,
+            'needs_human' => (bool) ($draft['needs_human'] ?? false),
             'order_intent' => $this->hasOrderIntent($normalized),
             'items_changed' => $itemsChanged,
             'map_link' => $mapLink,
@@ -1324,6 +1444,8 @@ class WhatsAppConversationManager
         }
 
         $lines[] = '*2)* Armar tu pedido aquí mismo por chat';
+        $lines[] = '_Escribe los platos y cantidades, por ejemplo: 1 pargo frito y 1 limonada._';
+        $lines[] = '_Si son varios, escríbelos uno por línea._';
         $lines[] = '';
         $lines[] = '_Responde *1* o *2* para empezar._';
 
@@ -1368,10 +1490,12 @@ class WhatsAppConversationManager
         ]);
     }
 
-    private function menuText(array $products, array $combos = []): string
+    private function menuText(array $products, array $combos = [], ?string $contact = null): string
     {
         if ($products === [] && $combos === []) {
-            return 'En este momento no hay platos disponibles. Un encargado te ayudará con tu pedido.';
+            return trim((string) $contact) !== ''
+                ? 'En este momento no hay platos disponibles. Contáctanos al '.$contact.'.'
+                : 'En este momento no hay platos disponibles. Escríbenos por este chat y te ayudamos.';
         }
 
         $lines = ['*Menú disponible*'];
@@ -1438,6 +1562,7 @@ class WhatsAppConversationManager
         $lines[] = '';
         $lines[] = '¿Qué deseas pedir y en qué cantidad?';
         $lines[] = '_Ej: 1 encocado de camarón y 1 limonada natural_';
+        $lines[] = '_Si son varios productos, escríbelos uno por línea._';
 
         return implode("\n", $lines);
     }
@@ -3396,6 +3521,7 @@ class WhatsAppConversationManager
         $alreadyFlagged = ! empty($draft['needs_review']);
 
         $draft['needs_review'] = true;
+        $draft['needs_human'] = true;
         $draft['review_reason'] = $reason;
 
         if (($draft['status'] ?? null) !== 'completed') {
@@ -3409,14 +3535,26 @@ class WhatsAppConversationManager
             $draft['notes'] = Str::limit($currentNotes === '' ? $note : $currentNotes.'. '.$note, 400, '');
         }
 
+        $notified = false;
+
         if (! $alreadyFlagged) {
-            $this->notifyManager($restaurant, $draft, $reason);
+            $notified = $this->notifyManager($restaurant, $draft, $reason);
         }
 
-        return 'Dejo tu caso en revisión y aviso al encargado del local.';
+        if ($notified) {
+            return 'Dejo tu caso en revisión y aviso al encargado del local.';
+        }
+
+        $contact = $this->restaurantContactPhone($restaurant);
+
+        if ($contact !== null) {
+            return 'Dejo tu caso en revisión. Para ayuda directa contáctanos al '.$contact.'.';
+        }
+
+        return 'Dejo tu caso en revisión en el restaurante.';
     }
 
-    private function notifyManager(Restaurant $restaurant, array $draft, string $reason): void
+    private function notifyManager(Restaurant $restaurant, array $draft, string $reason): bool
     {
         try {
             $phone = $this->managerPhone($restaurant);
@@ -3426,7 +3564,7 @@ class WhatsAppConversationManager
                     'restaurant_id' => $restaurant->id,
                 ]);
 
-                return;
+                return false;
             }
 
             $text = 'Aviso: un cliente necesita atención en el chat. Motivo: '.$reason;
@@ -3436,18 +3574,42 @@ class WhatsAppConversationManager
                 $text .= '. Contacto del cliente: '.$customer;
             }
 
-            app(WhatsAppNotificationService::class)->send($restaurant, $phone, $text, [
+            $result = app(WhatsAppNotificationService::class)->send($restaurant, $phone, $text, [
                 'event' => 'manager_alert',
                 'restaurant_id' => $restaurant->id,
                 'channel' => 'whatsapp',
                 'source' => 'whatsapp_ai_review',
             ]);
+
+            return (bool) ($result['success'] ?? false) && empty($result['requires_manual_action']);
         } catch (\Throwable $e) {
             Log::warning('WhatsApp: no se pudo avisar al encargado.', [
                 'restaurant_id' => $restaurant->id,
                 'error' => $e->getMessage(),
             ]);
+
+            return false;
         }
+    }
+
+    private function restaurantContactPhone(Restaurant $restaurant): ?string
+    {
+        $config = is_array($restaurant->whatsapp_config) ? $restaurant->whatsapp_config : [];
+
+        foreach ([
+            $this->managerPhone($restaurant),
+            $restaurant->phone ?? null,
+            $restaurant->whatsapp ?? null,
+            $config['whatsapp'] ?? null,
+        ] as $candidate) {
+            $value = trim((string) ($candidate ?? ''));
+
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
     }
 
     private function managerPhone(Restaurant $restaurant): ?string
@@ -4570,6 +4732,7 @@ class WhatsAppConversationManager
 
         if ($groupedQuestion === null && $nextField === 'address' && $mapLink !== null) {
             $lines[] = 'Si prefieres, marca tu ubicación exacta aquí: '.$mapLink;
+            $lines[] = 'Abre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.';
         }
 
         return implode("\n\n", $lines);
@@ -4618,6 +4781,7 @@ class WhatsAppConversationManager
             if ($mapLink !== null) {
                 $lines[] = 'Comparte tu ubicación en este enlace o escríbeme tu dirección y referencia:';
                 $lines[] = $mapLink;
+                $lines[] = 'Abre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.';
             } else {
                 $lines[] = 'Escríbeme tu dirección y referencia de entrega.';
             }
@@ -6673,6 +6837,149 @@ class WhatsAppConversationManager
             'para un amigo', 'para una amiga', 'para mi familia', 'no soy yo',
             'el pedido es para', 'el domicilio es para', 'recibe otra persona',
         ]);
+    }
+
+    private function isHelpRequest(string $normalized): bool
+    {
+        if ($normalized === '') {
+            return false;
+        }
+
+        return $this->containsAny($normalized, [
+            'no entiendo', 'no se como', 'no se usar', 'no se utiliza',
+            'como pido', 'como pedir', 'como hago mi pedido', 'como hago un pedido',
+            'como uso el enlace', 'como usar el enlace', 'no entiendo como',
+            'no entiendo el enlace', 'ayuda con mi pedido', 'necesito ayuda',
+        ]);
+    }
+
+    private function helpText(array $draft): string
+    {
+        $lines = [
+            'Para pedir, escribe los platos y cantidades. Por ejemplo:',
+            '1 pargo frito',
+            '1 limonada',
+            'Puedes escribirlos uno por línea o separados por coma.',
+            'Para la ubicación: abre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.',
+        ];
+
+        if ($this->isActiveDraft($draft)) {
+            $lines[] = 'Tu pedido actual sigue guardado.';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Devuelve las líneas no vacías cuando el cliente escribió un pedido en
+     * varias líneas (por ejemplo "1 pargo\n1 limonada").
+     *
+     * @return array<int, string>
+     */
+    private function multilineOrderLines(string $text): array
+    {
+        $rawLines = preg_split('/\r\n|\r|\n/u', trim($text)) ?: [];
+        $lines = [];
+
+        foreach ($rawLines as $line) {
+            $line = trim((string) $line);
+            $line = preg_replace('/^[\-\*\x{2022}]+\s*/u', '', $line) ?? $line;
+            $line = trim($line);
+
+            if ($line !== '') {
+                $lines[] = $line;
+            }
+        }
+
+        return count($lines) >= 2 ? $lines : [];
+    }
+
+    /**
+     * Analiza cada línea del pedido multilínea y devuelve los ítems claros y
+     * las ambigüedades por línea. Si alguna línea no parece un ítem del menú,
+     * devuelve vacío para no alterar el flujo normal (direcciones, nombres).
+     *
+     * @param  array<int, string>  $lines
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
+     * @return array<int, array{normalized: string, candidates: array<int, Product>}>
+     */
+    private function multilineOrderEntries(array $lines, array $products, array $combos, ?string $pendingField, array $draft): array
+    {
+        $entries = [];
+        $orderLikeLines = 0;
+
+        foreach ($lines as $line) {
+            $lineNormalized = $this->normalize($line);
+
+            if ($lineNormalized === '') {
+                continue;
+            }
+
+            $candidates = $this->productClarification($lineNormalized, $products);
+            $mentionsItem = $candidates !== [] || $this->lineMentionsMenuItem($lineNormalized, $products, $combos);
+
+            if (! $mentionsItem) {
+                return [];
+            }
+
+            $explicitOrder = $this->lineLooksLikeOrderItem($lineNormalized)
+                || $this->hasOrderIntent($lineNormalized)
+                || $this->hasAdditiveItemKeyword($lineNormalized);
+
+            if (in_array($pendingField, ['address', 'name', 'phone'], true) && ! $explicitOrder) {
+                return [];
+            }
+
+            if ($explicitOrder || $pendingField === 'items' || $this->isActiveDraft($draft)) {
+                $orderLikeLines++;
+            }
+
+            $entries[] = [
+                'normalized' => $lineNormalized,
+                'candidates' => $candidates,
+            ];
+        }
+
+        if (count($entries) < 2) {
+            return [];
+        }
+
+        if ($orderLikeLines === 0 && $pendingField !== 'items') {
+            return [];
+        }
+
+        return $entries;
+    }
+
+    private function lineLooksLikeOrderItem(string $normalized): bool
+    {
+        if (preg_match('/^\s*\d{1,2}\b/u', $normalized) === 1) {
+            return true;
+        }
+
+        $firstWord = strtok($normalized, ' ');
+
+        return is_string($firstWord) && isset(self::NUMBER_WORDS[$firstWord]);
+    }
+
+    /**
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
+     */
+    private function lineMentionsMenuItem(string $lineNormalized, array $products, array $combos): bool
+    {
+        foreach ([$products, $combos] as $items) {
+            foreach ($this->aliases($items) as $itemAliases) {
+                foreach ($itemAliases as $alias) {
+                    if ($alias !== '' && $this->matchPosition($lineNormalized, $alias) !== null) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private function normalize(string $text): string

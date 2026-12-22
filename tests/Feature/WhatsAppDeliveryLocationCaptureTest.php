@@ -513,4 +513,58 @@ class WhatsAppDeliveryLocationCaptureTest extends TestCase
         $this->assertStringNotContainsString('/u/', $second);
         $this->assertStringContainsString('dirección', strtolower($second));
     }
+
+    public function test_location_page_guides_mobile_users_and_returns_to_whatsapp_after_confirmation(): void
+    {
+        $restaurant = $this->restaurant();
+        $shortUrl = PublicUrl::shortLocationUrl($restaurant->id, self::PHONE, now()->addHour()->getTimestamp());
+
+        $this->assertNotNull($shortUrl);
+
+        $path = parse_url($shortUrl, PHP_URL_PATH) ?: '/';
+
+        $this->withHeaders(['Host' => '127.0.0.1:8000'])
+            ->get($path)
+            ->assertOk()
+            ->assertSee('Confirma tu ubicación')
+            ->assertSee('loc-guide', false)
+            ->assertSee('Mueve el pin', false)
+            ->assertSee('loc-quick', false)
+            ->assertSee('Usar mi ubicación')
+            ->assertSee('data-auto-submit="1"', false)
+            ->assertSee('Se guarda automáticamente', false)
+            ->assertSee('enterkeyhint="search"', false)
+            ->assertSee('loc-submit-bar', false)
+            ->assertSee('form="locationForm"', false)
+            ->assertSee('position:fixed', false)
+            ->assertSee('z-index:999', false)
+            ->assertSee('safe-area-inset-bottom', false)
+            ->assertSee('Enviar dirección por texto')
+            ->assertSee('Confirmar ubicación');
+
+        $response = $this->post($path, [
+            'latitude' => 4.7110,
+            'longitude' => -74.0721,
+            'reference' => 'Casa verde, portón negro',
+        ]);
+
+        $response->assertRedirect();
+
+        $location = (string) $response->headers->get('Location');
+        $decoded = urldecode($location);
+
+        $this->assertStringStartsWith('https://wa.me/', $location);
+        $this->assertStringContainsString('UBI-', $decoded);
+        $this->assertStringContainsString('Casa verde, portón negro', $decoded);
+
+        $saved = $this->withHeaders(['Host' => '127.0.0.1:8000'])->get($path);
+
+        $saved->assertOk()
+            ->assertSee('Ubicación guardada')
+            ->assertSee('Código de ubicación')
+            ->assertSee('UBI-', false)
+            ->assertSee('Volver a WhatsApp', false)
+            ->assertSee('https://wa.me/', false)
+            ->assertSee('Casa verde, portón negro');
+    }
 }

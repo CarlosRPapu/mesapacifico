@@ -311,7 +311,7 @@ class EvolutionAiWebhookTest extends TestCase
         $this->assertSame(2, $geminiRequests);
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://evo-pacifico.example/message/sendText/pacifico_main'
-            && str_contains((string) $request['text'], 'encargado te atenderá en breve'));
+            && str_contains((string) $request['text'], 'atención directa'));
     }
 
     public function test_webhook_uses_fallback_when_gemini_times_out(): void
@@ -344,7 +344,7 @@ class EvolutionAiWebhookTest extends TestCase
             ->assertJsonPath('replied', true);
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://evo-pacifico.example/message/sendText/pacifico_main'
-            && str_contains((string) $request['text'], 'encargado te atenderá en breve'));
+            && str_contains((string) $request['text'], 'atención directa'));
     }
 
     public function test_webhook_uses_opencode_qwen_model_for_ai_response(): void
@@ -451,7 +451,7 @@ class EvolutionAiWebhookTest extends TestCase
             ->assertJsonPath('replied', true);
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://evo-pacifico.example/message/sendText/pacifico_main'
-            && str_contains((string) $request['text'], 'encargado te atenderá en breve'));
+            && str_contains((string) $request['text'], 'atención directa'));
     }
 
     public function test_webhook_sends_directly_to_lid_when_remote_jid_alt_and_sender_pn_are_null(): void
@@ -760,7 +760,7 @@ class EvolutionAiWebhookTest extends TestCase
             $text = (string) $request['text'];
 
             return $request->url() === 'https://evo-a.example/message/sendText/instA'
-                && str_contains(strtolower($text), 'encargado')
+                && str_contains(mb_strtolower($text), 'escríbenos directamente')
                 && str_contains($text, '/pedidos/delivery/'.$restaurant->id);
         });
     }
@@ -784,7 +784,7 @@ class EvolutionAiWebhookTest extends TestCase
 
         Http::assertSent(function (Request $request) {
             return $request->url() === 'https://evo-a.example/message/sendText/instA'
-                && str_contains((string) $request['text'], 'encargado te atenderá en breve');
+                && str_contains((string) $request['text'], 'atención directa');
         });
     }
 

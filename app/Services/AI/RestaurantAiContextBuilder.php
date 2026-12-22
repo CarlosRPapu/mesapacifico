@@ -92,8 +92,15 @@ class RestaurantAiContextBuilder
         $availability = $restaurant->ordersAvailability();
         $deliveryPaused = $restaurant->deliveryPausedNow();
 
+        $contact = array_filter([
+            'whatsapp' => trim((string) ($restaurant->whatsapp ?? '')),
+            'telefono' => trim((string) ($restaurant->phone ?? '')),
+            'encargado' => trim((string) ($config['manager_phone'] ?? '')),
+        ], static fn (string $value): bool => $value !== '');
+
         return [
             'restaurante' => trim((string) ($business?->name ?? 'Restaurante')),
+            'contacto' => $contact,
             'direccion' => $this->firstConfigString($config, ['address', 'direccion', 'restaurant_address']) ?: $restaurant->address,
             'estado' => (string) $restaurant->status,
             'horarios' => $this->hours($config),
