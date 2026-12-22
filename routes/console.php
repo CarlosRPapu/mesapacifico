@@ -88,4 +88,4 @@ Artisan::command('combos:suggest-for {name : Nombre o slug del restaurante} {--s
 Schedule::command('restaurants:expire')->dailyAt('01:00');
 Schedule::command('whatsapp:send-confirmation-reminders')
     ->everyMinute()
-    ->withoutOverlapping();
+    ->withoutOverlapping(5);

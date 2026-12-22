@@ -1002,7 +1002,7 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
-    public function test_summary_schedules_confirmation_reminder_and_sends_it_after_one_minute(): void
+    public function test_summary_schedules_confirmation_reminder_and_sends_it_after_thirty_seconds(): void
     {
         $this->fakeFallback();
 
@@ -1028,18 +1028,18 @@ class WhatsAppAiOrderAssistTest extends TestCase
         $this->assertSame($restaurant->id, $reminder->restaurant_id);
         $this->assertSame(self::PHONE, $reminder->recipient);
         $this->assertSame('pending', $reminder->status);
-        $this->assertTrue($reminder->remind_at->greaterThanOrEqualTo(now()->addSeconds(55)));
+        $this->assertTrue($reminder->remind_at->greaterThanOrEqualTo(now()->addSeconds(25)));
 
-        // Antes del minuto no se envía nada.
-        $this->travel(50)->seconds();
+        // Antes de los 30 segundos no se envía nada.
+        $this->travel(20)->seconds();
         $before = $this->outgoingTexts()->count();
 
         $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
 
         $this->assertSame($before, $this->outgoingTexts()->count());
 
-        // Al cumplirse el minuto se envía un aviso claro para confirmar.
-        $this->travel(20)->seconds();
+        // Al cumplirse los 30 segundos se envía un aviso claro para confirmar.
+        $this->travel(15)->seconds();
         $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
 
         $texts = $this->outgoingTexts();
@@ -1081,7 +1081,7 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $this->assertSame('pending', $reminder->status);
 
-        $this->travel(30)->seconds();
+        $this->travel(15)->seconds();
 
         $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'reminder-cancel-2'))
             ->assertOk();

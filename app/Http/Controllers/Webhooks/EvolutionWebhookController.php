@@ -275,13 +275,21 @@ class EvolutionWebhookController
                 'to' => $recipient,
             ]);
 
-            $reminder = $reminders->scheduleIfAwaitingConfirmation($restaurant, $recipient);
+            try {
+                $reminder = $reminders->scheduleIfAwaitingConfirmation($restaurant, $recipient);
 
-            if ($reminder !== null) {
-                Log::info('Evolution webhook: recordatorio de confirmación programado', [
+                if ($reminder !== null) {
+                    Log::info('Evolution webhook: recordatorio de confirmación programado', [
+                        'restaurant_id' => $restaurant->id,
+                        'recipient' => $recipient,
+                        'remind_at' => $reminder->remind_at?->toIso8601String(),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Evolution webhook: no se pudo programar el recordatorio de confirmación.', [
                     'restaurant_id' => $restaurant->id,
                     'recipient' => $recipient,
-                    'remind_at' => $reminder->remind_at?->toIso8601String(),
+                    'error' => $e->getMessage(),
                 ]);
             }
         } else {

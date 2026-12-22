@@ -652,8 +652,12 @@ class WhatsAppAiResponder
             return $text;
         }
 
-        return rtrim($text)."\n\nSi prefieres, marca tu ubicación exacta aquí: ".$link
-            ."\nAbre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.";
+        return rtrim($text)."\n\n📍 *Ubicación de entrega*"
+            ."\nMarca tu ubicación exacta aquí:"
+            ."\n🔗 ".$link
+            ."\n\n1️⃣ Abre el enlace y toca «Usar mi ubicación» o busca tu dirección."
+            ."\n2️⃣ Ajusta el pin si hace falta y toca «Confirmar ubicación»."
+            ."\n_Si el mapa no carga, escríbeme tu dirección y referencia por aquí._";
     }
 
     /**

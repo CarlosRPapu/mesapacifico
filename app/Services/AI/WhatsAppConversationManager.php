@@ -1418,36 +1418,39 @@ class WhatsAppConversationManager
         $ordersAccepted = ($context['pedidos_aceptados'] ?? true) !== false;
 
         $lines = [
-            '¡Hola! Soy el asistente de *'.$name.'* 🌊',
+            '¡Hola! 👋 Soy el asistente de *'.$name.'* 🌊',
             '',
             '¿Cómo te gustaría continuar?',
             '',
+            '━━━━━━━━━━━━',
         ];
 
         if (is_string($menuUrl) && trim($menuUrl) !== '') {
-            $lines[] = '*1)* Ver el menú digital completo';
+            $lines[] = '📖 *1)* Ver el menú digital completo';
             $lines[] = trim($menuUrl);
         } else {
-            $lines[] = '*1)* Ver el menú digital completo';
+            $lines[] = '📖 *1)* Ver el menú digital completo';
             $lines[] = 'En la página del restaurante.';
         }
 
+        $lines[] = '';
+        $lines[] = '━━━━━━━━━━━━';
         $lines[] = '';
 
         // No prometer que se puede pedir cuando el restaurante está cerrado o
         // con los pedidos pausados: solo se ofrece revisar el menú.
         if (! $ordersAccepted) {
-            $lines[] = 'Ahora mismo no estamos recibiendo pedidos.';
+            $lines[] = '⏸️ Ahora mismo no estamos recibiendo pedidos.';
             $lines[] = 'Puedes ir viendo el menú y escribirnos más tarde.';
 
             return implode("\n", $lines);
         }
 
-        $lines[] = '*2)* Armar tu pedido aquí mismo por chat';
-        $lines[] = '_Escribe los platos y cantidades, por ejemplo: 1 pargo frito y 1 limonada._';
-        $lines[] = '_Si son varios, escríbelos uno por línea._';
+        $lines[] = '💬 *2)* Armar tu pedido aquí mismo por chat';
+        $lines[] = '_Ej: 1 pargo frito + 1 limonada (uno por línea)._';
         $lines[] = '';
-        $lines[] = '_Responde *1* o *2* para empezar._';
+        $lines[] = '━━━━━━━━━━━━';
+        $lines[] = '👉 _Responde *1* o *2* para empezar._';
 
         return implode("\n", $lines);
     }
@@ -1498,7 +1501,7 @@ class WhatsAppConversationManager
                 : 'En este momento no hay platos disponibles. Escríbenos por este chat y te ayudamos.';
         }
 
-        $lines = ['*Menú disponible*'];
+        $lines = ['*🍽️ Menú disponible*', '━━━━━━━━━━━━'];
         $divider = '────────────';
 
         $availableCombos = array_filter($combos, fn ($combo): bool => $combo instanceof Combo && $combo->isOrderable());
@@ -1547,6 +1550,7 @@ class WhatsAppConversationManager
             $lines[] = '';
             $lines[] = '*'.$section['label'].'*';
             $lines[] = $divider;
+            $lines[] = '';
 
             foreach ($section['products'] as $product) {
                 $line = '• '.$product->name.' — *'.$this->formatMoney((float) $product->price).'*';
@@ -1560,7 +1564,8 @@ class WhatsAppConversationManager
         }
 
         $lines[] = '';
-        $lines[] = '¿Qué deseas pedir y en qué cantidad?';
+        $lines[] = '━━━━━━━━━━━━';
+        $lines[] = '*🍽️ ¿Qué deseas pedir y en qué cantidad?*';
         $lines[] = '_Ej: 1 encocado de camarón y 1 limonada natural_';
         $lines[] = '_Si son varios productos, escríbelos uno por línea._';
 
@@ -4732,8 +4737,10 @@ class WhatsAppConversationManager
         }
 
         if ($groupedQuestion === null && $nextField === 'address' && $mapLink !== null) {
-            $lines[] = 'Si prefieres, marca tu ubicación exacta aquí: '.$mapLink;
-            $lines[] = 'Abre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.';
+            $lines[] = "📍 *Ubicación de entrega*\nMarca tu ubicación exacta aquí:";
+            $lines[] = '🔗 '.$mapLink;
+            $lines[] = "1️⃣ Abre el enlace y toca «Usar mi ubicación» o busca tu dirección.\n2️⃣ Ajusta el pin si hace falta y toca «Confirmar ubicación».";
+            $lines[] = '_Si el mapa no carga, escríbeme tu dirección y referencia por aquí._';
         }
 
         return implode("\n\n", $lines);
@@ -4776,15 +4783,22 @@ class WhatsAppConversationManager
             $zone = $this->selectedZone($draft, $zones);
 
             if ($zone !== null) {
-                $lines[] = 'Zona elegida: '.$zone->name.' (envío '.$this->formatMoney((float) $zone->delivery_fee).').';
+                $lines[] = '📍 Zona elegida: '.$zone->name.' (envío '.$this->formatMoney((float) $zone->delivery_fee).').';
             }
 
             if ($mapLink !== null) {
+                $lines[] = '';
+                $lines[] = '📍 *¿Dónde entregamos?*';
                 $lines[] = 'Comparte tu ubicación en este enlace o escríbeme tu dirección y referencia:';
-                $lines[] = $mapLink;
-                $lines[] = 'Abre el enlace, mueve el pin y toca «Confirmar ubicación». Si el mapa no carga, escríbeme tu dirección y referencia por aquí.';
+                $lines[] = '🔗 '.$mapLink;
+                $lines[] = '';
+                $lines[] = '1️⃣ Abre el enlace y toca «Usar mi ubicación» o busca tu dirección.';
+                $lines[] = '2️⃣ Ajusta el pin a la puerta exacta si hace falta.';
+                $lines[] = '3️⃣ Toca «Confirmar ubicación» y vuelve a WhatsApp.';
+                $lines[] = '_Si el mapa no carga, escríbeme tu dirección y referencia por aquí._';
             } else {
-                $lines[] = 'Escríbeme tu dirección y referencia de entrega.';
+                $lines[] = '';
+                $lines[] = '📍 Escríbeme tu dirección y referencia de entrega.';
             }
 
             return implode("\n", $lines);
@@ -4825,13 +4839,14 @@ class WhatsAppConversationManager
     private function zoneSelectionLines(array $zones, bool $askAddress = false): array
     {
         $zones = array_values($zones);
-        $lines = ['📍 *Zona de envío:*'];
+        $lines = ['📍 *Zona de envío:*', '━━━━━━━━━━━━'];
 
         foreach ($zones as $index => $zone) {
             $lines[] = ($index + 1).'. '.$zone->name.' — '.$this->formatMoney((float) $zone->delivery_fee);
         }
 
         $lines[] = '';
+        $lines[] = '━━━━━━━━━━━━';
         $lines[] = '👉 Por favor elija una zona escribiendo el número o el nombre.';
 
         if ($askAddress) {

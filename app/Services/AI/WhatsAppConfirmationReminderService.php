@@ -2,19 +2,20 @@
 
 namespace App\Services\AI;
 
+use App\Jobs\SendWhatsAppConfirmationReminder;
 use App\Models\Restaurant;
 use App\Models\WhatsAppConfirmationReminder;
 use App\Services\WhatsAppNotificationService;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Gestiona el aviso que se envía un minuto después del resumen de pedido si el
- * cliente todavía no confirma con *SÍ*, para evitar que piense que el pedido ya
- * quedó registrado.
+ * Gestiona el aviso que se envía 30 segundos después del resumen de pedido si
+ * el cliente todavía no confirma con *SÍ*, para evitar que piense que el pedido
+ * ya quedó registrado.
  */
 class WhatsAppConfirmationReminderService
 {
-    public const DEFAULT_DELAY_SECONDS = 60;
+    public const DEFAULT_DELAY_SECONDS = 30;
 
     public function __construct(
         private WhatsAppConversationStore $store,
@@ -44,7 +45,7 @@ class WhatsAppConfirmationReminderService
             ->first();
 
         if ($existing instanceof WhatsAppConfirmationReminder) {
-            if ($existing->fingerprint === $fingerprint && in_array($existing->status, ['pending', 'sent'], true)) {
+            if ($existing->fingerprint === $fingerprint && in_array($existing->status, ['pending', 'sent', 'processing'], true)) {
                 return $existing;
             }
 
@@ -57,19 +58,31 @@ class WhatsAppConfirmationReminderService
                 'last_error' => null,
             ])->save();
 
-            return $existing;
+            $reminder = $existing;
+        } else {
+            $reminder = WhatsAppConfirmationReminder::query()->create([
+                'restaurant_id' => $restaurant->id,
+                'recipient' => $recipient,
+                'fingerprint' => $fingerprint,
+                'remind_at' => $remindAt,
+                'status' => 'pending',
+                'attempts' => 0,
+                'sent_at' => null,
+                'last_error' => null,
+            ]);
         }
 
-        return WhatsAppConfirmationReminder::query()->create([
-            'restaurant_id' => $restaurant->id,
-            'recipient' => $recipient,
-            'fingerprint' => $fingerprint,
-            'remind_at' => $remindAt,
-            'status' => 'pending',
-            'attempts' => 0,
-            'sent_at' => null,
-            'last_error' => null,
-        ]);
+        try {
+            SendWhatsAppConfirmationReminder::dispatch((int) $reminder->id)->delay($reminder->remind_at);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp: no se pudo encolar el recordatorio de confirmación; queda a cargo del scheduler.', [
+                'restaurant_id' => $restaurant->id,
+                'reminder_id' => $reminder->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $reminder;
     }
 
     public function cancel(int|Restaurant $restaurant, string $recipient): void
@@ -111,77 +124,115 @@ class WhatsAppConfirmationReminderService
             ->get();
 
         foreach ($due as $reminder) {
+            $outcome = $this->processReminder((int) $reminder->id);
+
+            if ($outcome === null) {
+                continue;
+            }
+
             $counts['processed']++;
 
-            $restaurant = Restaurant::query()->find($reminder->restaurant_id);
-
-            if (! $restaurant instanceof Restaurant
-                || ! $restaurant->whatsappBotEnabled()
-                || ! $restaurant->isServiceActive()) {
-                $this->mark($reminder, 'cancelled');
-                $counts['cancelled']++;
-
-                continue;
+            if (isset($counts[$outcome])) {
+                $counts[$outcome]++;
             }
-
-            if ($this->store->inHumanTakeover($restaurant->id, $reminder->recipient)) {
-                $this->mark($reminder, 'cancelled');
-                $counts['cancelled']++;
-
-                continue;
-            }
-
-            $state = $this->store->get((int) $restaurant->id, $reminder->recipient);
-            $draft = is_array($state['draft'] ?? null) ? $state['draft'] : [];
-
-            if (! $this->isAwaitingConfirmation($draft) || $this->fingerprint($draft) !== $reminder->fingerprint) {
-                $this->mark($reminder, 'cancelled');
-                $counts['cancelled']++;
-
-                continue;
-            }
-
-            $message = $this->reminderText($draft);
-            $result = $this->whatsapp->send($restaurant, $reminder->recipient, $message, [
-                'event' => 'whatsapp_confirmation_reminder',
-                'restaurant_id' => $restaurant->id,
-                'channel' => 'whatsapp',
-                'source' => 'whatsapp_ai_confirmation_reminder',
-            ]);
-
-            $delivered = (bool) ($result['success'] ?? false) && empty($result['requires_manual_action']);
-
-            if ($delivered) {
-                $reminder->forceFill([
-                    'status' => 'sent',
-                    'sent_at' => now(),
-                    'attempts' => (int) $reminder->attempts + 1,
-                    'last_error' => null,
-                ])->save();
-
-                $this->store->appendTurn((int) $restaurant->id, $reminder->recipient, 'assistant', $message);
-                $counts['sent']++;
-
-                continue;
-            }
-
-            $error = (string) ($result['error'] ?? 'No se pudo enviar el recordatorio.');
-            $reminder->forceFill([
-                'status' => 'failed',
-                'attempts' => (int) $reminder->attempts + 1,
-                'last_error' => mb_substr($error, 0, 500),
-            ])->save();
-
-            Log::warning('WhatsApp: no se pudo enviar el recordatorio de confirmación.', [
-                'restaurant_id' => $restaurant->id,
-                'recipient' => $reminder->recipient,
-                'error' => $error,
-            ]);
-
-            $counts['failed']++;
         }
 
         return $counts;
+    }
+
+    /**
+     * Procesa un recordatorio concreto reclamándolo de forma atómica para que
+     * el scheduler y la cola no lo envíen dos veces.
+     *
+     * @return 'sent'|'cancelled'|'failed'|null
+     */
+    public function processReminder(int $reminderId): ?string
+    {
+        $reminder = WhatsAppConfirmationReminder::query()->find($reminderId);
+
+        if (! $reminder instanceof WhatsAppConfirmationReminder || $reminder->status !== 'pending') {
+            return null;
+        }
+
+        if ($reminder->remind_at !== null && $reminder->remind_at->isFuture()) {
+            return null;
+        }
+
+        $claimed = WhatsAppConfirmationReminder::query()
+            ->whereKey($reminder->id)
+            ->where('status', 'pending')
+            ->update([
+                'status' => 'processing',
+                'updated_at' => now(),
+            ]);
+
+        if ($claimed === 0) {
+            return null;
+        }
+
+        $reminder->refresh();
+        $restaurant = Restaurant::query()->find($reminder->restaurant_id);
+
+        if (! $restaurant instanceof Restaurant
+            || ! $restaurant->whatsappBotEnabled()
+            || ! $restaurant->isServiceActive()) {
+            $this->mark($reminder, 'cancelled');
+
+            return 'cancelled';
+        }
+
+        if ($this->store->inHumanTakeover($restaurant->id, $reminder->recipient)) {
+            $this->mark($reminder, 'cancelled');
+
+            return 'cancelled';
+        }
+
+        $state = $this->store->get((int) $restaurant->id, $reminder->recipient);
+        $draft = is_array($state['draft'] ?? null) ? $state['draft'] : [];
+
+        if (! $this->isAwaitingConfirmation($draft) || $this->fingerprint($draft) !== $reminder->fingerprint) {
+            $this->mark($reminder, 'cancelled');
+
+            return 'cancelled';
+        }
+
+        $message = $this->reminderText($draft);
+        $result = $this->whatsapp->send($restaurant, $reminder->recipient, $message, [
+            'event' => 'whatsapp_confirmation_reminder',
+            'restaurant_id' => $restaurant->id,
+            'channel' => 'whatsapp',
+            'source' => 'whatsapp_ai_confirmation_reminder',
+        ]);
+
+        $delivered = (bool) ($result['success'] ?? false) && empty($result['requires_manual_action']);
+
+        if ($delivered) {
+            $reminder->forceFill([
+                'status' => 'sent',
+                'sent_at' => now(),
+                'attempts' => (int) $reminder->attempts + 1,
+                'last_error' => null,
+            ])->save();
+
+            $this->store->appendTurn((int) $restaurant->id, $reminder->recipient, 'assistant', $message);
+
+            return 'sent';
+        }
+
+        $error = (string) ($result['error'] ?? 'No se pudo enviar el recordatorio.');
+        $reminder->forceFill([
+            'status' => 'failed',
+            'attempts' => (int) $reminder->attempts + 1,
+            'last_error' => mb_substr($error, 0, 500),
+        ])->save();
+
+        Log::warning('WhatsApp: no se pudo enviar el recordatorio de confirmación.', [
+            'restaurant_id' => $restaurant->id,
+            'recipient' => $reminder->recipient,
+            'error' => $error,
+        ]);
+
+        return 'failed';
     }
 
     public function isAwaitingConfirmation(array $draft): bool
