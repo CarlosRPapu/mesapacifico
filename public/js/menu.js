@@ -6,11 +6,15 @@
  const canOrder=root.dataset.canOrder==='1';
  const serviceActive=root.dataset.serviceActive==='1';
  const cannotOrderMessage=serviceActive?'Para enviar un pedido, abre el menú desde el NFC o QR de tu mesa.':'Los pedidos están temporalmente inactivos.';
+ const origin=root.dataset.origin||'direct';
+ const sessionToken=root.dataset.sessionToken||'';
  const cartKey=`cart_${restaurantId}_${tableId}`;
  const noteKey=`order_note_${restaurantId}_${tableId}`;
  const lastOrderKey=`last_order_${restaurantId}_${tableId}`;
  const submitKey=`order_submit_key_${restaurantId}_${tableId}`;
  const queueKey=`order_queue_${restaurantId}_${tableId}`;
+ const guestKey=`guest_token_${restaurantId}_${tableId}`;
+ const aliasKey=`guest_alias_${restaurantId}_${tableId}`;
  const catalogKey=`menu_catalog_${restaurantId}`;
  const catalogUrl=root.dataset.catalogUrl||'';
  const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -29,6 +33,7 @@
  const cartBar=document.getElementById('cartBar');
  const toastEl=document.getElementById('menuToast');
  const orderNotes=document.getElementById('orderNotes');
+ const orderAlias=document.getElementById('orderAlias');
  const offlineBanner=document.getElementById('offlineBanner');
  const offlineQueueCount=document.getElementById('offlineQueueCount');
  const categoryButtons=[...document.querySelectorAll('[data-category-btn]')];
@@ -182,9 +187,24 @@
     return key;
   }
 
-  function clearSubmitKey(){
-    try{localStorage.removeItem(submitKey);}catch(_){}
-  }
+ function clearSubmitKey(){
+   try{localStorage.removeItem(submitKey);}catch(_){}
+ }
+
+ function getGuestToken(){
+   let token='';
+   try{token=localStorage.getItem(guestKey)||'';}catch(_){}
+   token=token.trim();
+   if(!token){
+     token=window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
+     try{localStorage.setItem(guestKey,token);}catch(_){}
+   }
+   return token;
+ }
+
+ function currentAlias(){
+   return (orderAlias?.value||'').trim();
+ }
 
  function openProduct(id){
    selected=products[id];if(!selected)return;
@@ -329,6 +349,10 @@
   }
 
   orderNotes?.addEventListener('input',()=>localStorage.setItem(noteKey,orderNotes.value));
+  if(orderAlias){
+    try{orderAlias.value=localStorage.getItem(aliasKey)||'';}catch(_){}
+    orderAlias.addEventListener('input',()=>{try{localStorage.setItem(aliasKey,orderAlias.value.trim());}catch(_){}});
+  }
 
   const isOnline=()=>navigator.onLine!==false;
   const readQueue=()=>{try{const q=JSON.parse(localStorage.getItem(queueKey)||'[]');return Array.isArray(q)?q:[];}catch(_){return[];}};
@@ -340,6 +364,10 @@
     if(p.payment_method)formData.append('payment_method',p.payment_method);
     if(p.cash_amount!==null&&p.cash_amount!==undefined)formData.append('cash_amount',String(p.cash_amount));
     if(p.idempotency_key)formData.append('idempotency_key',p.idempotency_key);
+    if(p.diner_alias)formData.append('diner_alias',p.diner_alias);
+    if(p.guest_token)formData.append('guest_token',p.guest_token);
+    if(p.origin)formData.append('origin',p.origin);
+    if(p.session_token)formData.append('session_token',p.session_token);
     return formData;
   }
   async function postOrder(token,payload){
@@ -429,7 +457,7 @@
       return;
     }
     if(picker&&window.PaymentMethodsUI)window.PaymentMethodsUI.showError(picker,'');
-    const payload={items:cart.map(x=>x.combo_id?({combo_id:x.combo_id,quantity:x.quantity}):({product_id:x.product_id,quantity:x.quantity})),notes:(orderNotes?.value||'').trim(),payment_method:method,cash_amount:cashAmount,idempotency_key:getSubmitKey()};
+    const payload={items:cart.map(x=>x.combo_id?({combo_id:x.combo_id,quantity:x.quantity}):({product_id:x.product_id,quantity:x.quantity})),notes:(orderNotes?.value||'').trim(),payment_method:method,cash_amount:cashAmount,idempotency_key:getSubmitKey(),diner_alias:currentAlias()||null,guest_token:getGuestToken(),origin,session_token:sessionToken||null};
     if(!isOnline()){enqueueOrder(payload);return;}
     btn.disabled=true;btn.classList.add('is-loading');btn.dataset.originalText=btn.dataset.originalText||'Enviar pedido';btn.textContent='Enviando pedido…';
     try{

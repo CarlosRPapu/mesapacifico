@@ -52,6 +52,16 @@ class PaymentValidationNotifier
             return ['sent' => 0, 'validators' => 0, 'results' => []];
         }
 
+        if (! $restaurant->paymentProofAlertsEnabled()) {
+            Log::info('PaymentValidationNotifier: alertas de comprobantes no incluidas en el plan o prueba vencida.', [
+                'restaurant_id' => $restaurant->id,
+                'order_id' => $order->id,
+                'plan' => $restaurant->planSlug(),
+            ]);
+
+            return ['sent' => 0, 'validators' => 0, 'results' => []];
+        }
+
         $validators = $restaurant->paymentValidators()->where('active', true)->get();
 
         if ($validators->isEmpty()) {

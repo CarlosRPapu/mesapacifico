@@ -3,7 +3,7 @@
 Esta edición conserva las funciones del MVP original, pero cambia la base a **Laravel 12** para que puedas instalarla con tu PHP actual **8.2.12**.
 
 admin@demo.test
-Cambiar123!
+1234
 
 Restaurante
 

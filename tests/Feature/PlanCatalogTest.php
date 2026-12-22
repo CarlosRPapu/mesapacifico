@@ -37,7 +37,7 @@ class PlanCatalogTest extends TestCase
         $this->assertSame(0.0, (float) $pilot->monthly_price);
         $this->assertSame(15, $pilot->trial_days);
         $this->assertTrue($pilot->whatsapp_bot_enabled);
-        $this->assertSame(5, $pilot->max_users);
+        $this->assertSame(3, $pilot->max_users);
 
         $normal = Plan::where('slug', 'normal')->firstOrFail();
         $this->assertSame(25000.0, (float) $normal->monthly_price);

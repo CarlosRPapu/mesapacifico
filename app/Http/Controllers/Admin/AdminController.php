@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\PlanRequest;
 use App\Models\Subscription;
 use App\Models\TenantEvent;
 use App\Models\User;
@@ -23,6 +24,7 @@ class AdminController extends Controller
             'active_subscriptions' => Subscription::where('status', 'active')->whereDate('ends_at', '>=', today())->count(),
             'revenue' => Payment::whereBetween('paid_at', [now()->startOfMonth(), now()])->sum('amount'),
             'orders' => Order::whereDate('created_at', today())->count(),
+            'plan_requests_pending' => PlanRequest::query()->where('status', PlanRequest::STATUS_PENDING)->count(),
         ];
 
         $recent = Business::query()->latest()->take(5)->get();

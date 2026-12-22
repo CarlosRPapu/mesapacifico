@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\Restaurant;
+use App\Services\PlanEntitlementService;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -43,6 +44,12 @@ class EvolutionInstanceService
     {
         $instance = $this->instanceName($restaurant);
         $config = $this->config($restaurant);
+
+        $blocked = $this->planBlockForCreation($restaurant, $instance);
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
         $config['instance'] = $instance;
 
         $client = $this->client($restaurant);
@@ -137,6 +144,12 @@ class EvolutionInstanceService
     {
         $instance = $this->instanceName($restaurant);
         $config = $this->config($restaurant);
+
+        $blocked = $this->planBlockForCreation($restaurant, $instance);
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
         $config['instance'] = $instance;
 
         $client = $this->client($restaurant);
@@ -393,12 +406,67 @@ class EvolutionInstanceService
         $config['webhook_url'] = $config['webhook_url'] ?? $this->webhookUrl($restaurant);
         $config['connection_state'] = $result['state'] ?? ($config['connection_state'] ?? 'disconnected');
 
+        $instance = trim((string) ($config['instance'] ?? $this->instanceName($restaurant)));
+
+        if ($instance !== '') {
+            $list = is_array($config['instances'] ?? null) ? $config['instances'] : [];
+            $names = [];
+
+            foreach ($list as $entry) {
+                $value = is_array($entry) ? ($entry['instance'] ?? $entry['name'] ?? null) : $entry;
+                if (is_string($value) && trim($value) !== '') {
+                    $names[] = trim($value);
+                }
+            }
+
+            if (! in_array($instance, $names, true)) {
+                $names[] = $instance;
+            }
+
+            $config['instances'] = array_values(array_unique($names));
+        }
+
         $restaurant->update([
             'whatsapp_provider' => 'evolution',
             'whatsapp_config' => $config,
         ]);
 
         return $result;
+    }
+
+    private function planBlockForCreation(Restaurant $restaurant, string $instance): ?array
+    {
+        if (! $this->entitlements()->whatsappAiEnabled($restaurant)) {
+            return [
+                'ok' => false,
+                'instance' => $instance,
+                'qr' => null,
+                'error' => 'El plan actual no incluye el bot de WhatsApp con IA.',
+                'state' => 'disconnected',
+            ];
+        }
+
+        if (! $this->entitlements()->canCreateWhatsappInstance($restaurant, $instance)) {
+            $max = $this->entitlements()->maxWhatsappInstances($restaurant);
+            $message = $max !== null
+                ? 'Tu plan permite hasta '.$max.' instancia(s) de WhatsApp.'
+                : 'Tu plan actual no permite crear más instancias de WhatsApp.';
+
+            return [
+                'ok' => false,
+                'instance' => $instance,
+                'qr' => null,
+                'error' => $message,
+                'state' => 'disconnected',
+            ];
+        }
+
+        return null;
+    }
+
+    private function entitlements(): PlanEntitlementService
+    {
+        return app(PlanEntitlementService::class);
     }
 
     /**

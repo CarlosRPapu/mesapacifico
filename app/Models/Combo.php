@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PublicMenuCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -34,6 +35,12 @@ class Combo extends Model
             'starts_on' => 'date',
             'ends_on' => 'date',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(fn (Combo $combo) => PublicMenuCache::forget((int) $combo->restaurant_id));
+        static::deleted(fn (Combo $combo) => PublicMenuCache::forget((int) $combo->restaurant_id));
     }
 
     public function restaurant()

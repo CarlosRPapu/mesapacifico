@@ -14,8 +14,11 @@
  if('serviceWorker' in navigator){
    window.addEventListener('load',async()=>{
      try{
-       const registration=await navigator.serviceWorker.register('/sw.js?v=4',{updateViaCache:'none'});
-       registration.update().catch(()=>{});
+       const registration=await navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'});
+       const checkForUpdate=()=>registration.update().catch(()=>{});
+       checkForUpdate();
+       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForUpdate();});
+       window.addEventListener('online',checkForUpdate);
      }catch(_){}
    });
  }

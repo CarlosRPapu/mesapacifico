@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\PlanCatalog;
 use Illuminate\Database\Eloquent\Model;
 
 class Plan extends Model
@@ -54,10 +55,18 @@ class Plan extends Model
         return $this->hasMany(Restaurant::class);
     }
 
+    /** @return array<string, mixed>|null */
+    public function catalogConfig(): ?array
+    {
+        return PlanCatalog::get($this->slug);
+    }
+
     public function daysFor(string $cycle): int
     {
         if ($cycle === 'pilot' || $cycle === self::SLUG_PILOT) {
-            return max(0, (int) $this->trial_days);
+            $catalog = $this->catalogConfig();
+
+            return max(0, (int) ($catalog['trial_days'] ?? $this->trial_days));
         }
 
         return self::CYCLE_DAYS[$cycle] ?? 0;
@@ -77,6 +86,56 @@ class Plan extends Model
 
     public function maxUsers(): ?int
     {
+        $catalog = $this->catalogConfig();
+
+        if (is_array($catalog) && array_key_exists('max_users', $catalog)) {
+            return $catalog['max_users'] === null ? null : (int) $catalog['max_users'];
+        }
+
         return $this->max_users === null ? null : (int) $this->max_users;
+    }
+
+    public function maxBranches(): ?int
+    {
+        $catalog = $this->catalogConfig();
+
+        if (! is_array($catalog) || ! array_key_exists('max_branches', $catalog)) {
+            return null;
+        }
+
+        return $catalog['max_branches'] === null ? null : (int) $catalog['max_branches'];
+    }
+
+    public function maxWhatsappInstances(): ?int
+    {
+        $catalog = $this->catalogConfig();
+
+        if (! is_array($catalog) || ! array_key_exists('max_whatsapp_instances', $catalog)) {
+            return null;
+        }
+
+        return $catalog['max_whatsapp_instances'] === null ? null : (int) $catalog['max_whatsapp_instances'];
+    }
+
+    public function whatsappAiBotEnabled(): bool
+    {
+        $catalog = $this->catalogConfig();
+
+        if (is_array($catalog) && array_key_exists('whatsapp_ai_bot', $catalog)) {
+            return (bool) $catalog['whatsapp_ai_bot'];
+        }
+
+        return (bool) $this->whatsapp_bot_enabled;
+    }
+
+    public function paymentProofAlertsEnabled(): bool
+    {
+        $catalog = $this->catalogConfig();
+
+        if (is_array($catalog) && array_key_exists('payment_proof_alerts', $catalog)) {
+            return (bool) $catalog['payment_proof_alerts'];
+        }
+
+        return (bool) $this->whatsapp_bot_enabled;
     }
 }

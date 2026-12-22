@@ -156,6 +156,10 @@ class PaymentMethodsService
 
     public function proofRequired(Restaurant $restaurant): bool
     {
+        if (! $restaurant->paymentProofAlertsEnabled()) {
+            return false;
+        }
+
         $config = is_array($restaurant->whatsapp_config) ? $restaurant->whatsapp_config : [];
 
         return (bool) ($config['payment_proof_required'] ?? false);

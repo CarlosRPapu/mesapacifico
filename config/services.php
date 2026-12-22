@@ -3,13 +3,14 @@
 return [
     'whatsapp' => [
         'provider' => env('WHATSAPP_PROVIDER', 'evolution'),
+        'sales_whatsapp' => env('MESA_PACIFICO_WHATSAPP', '573000000000'),
         'auto_notify' => env('WHATSAPP_AUTO_NOTIFY', true),
         'default_country_code' => env('WHATSAPP_DEFAULT_COUNTRY_CODE', ''),
         'fallback' => env('WHATSAPP_FALLBACK'),
         'timeout' => env('WHATSAPP_TIMEOUT', 10),
 
         // Secreto opcional para firmar los webhooks entrantes (HMAC SHA-256).
-        // Si está vacío no se exige firma (compatibilidad); en producción debe
+        // Si estÃ¡ vacÃ­o no se exige firma (compatibilidad); en producciÃ³n debe
         // configurarse para rechazar payloads no autenticados.
         'webhook_secret' => env('WHATSAPP_WEBHOOK_SECRET'),
 

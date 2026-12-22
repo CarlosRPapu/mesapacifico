@@ -74,6 +74,12 @@ class PaymentProofService
             return $order;
         }
 
+        $restaurant = $order->restaurant ?? Restaurant::query()->find($order->restaurant_id);
+
+        if ($restaurant instanceof Restaurant && ! $restaurant->paymentProofAlertsEnabled()) {
+            return $order;
+        }
+
         $updates = ['payment_status' => self::STATUS_PENDING];
 
         $path = trim((string) $path);

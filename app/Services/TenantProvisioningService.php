@@ -65,6 +65,7 @@ class TenantProvisioningService
                 'plan_id' => $plan->id,
                 'billing_cycle' => $cycle,
                 'expires_at' => today()->addDays($days),
+                'trial_ends_at' => $cycle === 'pilot' ? today()->addDays($days)->endOfDay() : null,
                 'service_status' => $cycle === 'pilot' ? 'pilot' : 'active',
                 'currency' => 'COP',
                 'timezone' => 'America/Bogota',
@@ -111,7 +112,7 @@ class TenantProvisioningService
 
         $evolution = null;
 
-        if ($plan->whatsapp_bot_enabled) {
+        if ($plan->whatsappAiBotEnabled()) {
             $evolution = $this->evolution->create($restaurant->refresh());
         }
 
@@ -144,6 +145,7 @@ class TenantProvisioningService
             'plan_id' => $plan->id,
             'billing_cycle' => $cycle,
             'expires_at' => $expiresAt,
+            'trial_ends_at' => null,
             'service_status' => 'active',
         ]);
 

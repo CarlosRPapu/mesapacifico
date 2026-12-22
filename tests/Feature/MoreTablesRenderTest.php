@@ -21,11 +21,14 @@ class MoreTablesRenderTest extends TestCase
         $user = User::where('email', 'restaurante@demo.test')->firstOrFail();
         $restaurant = $user->business->restaurant;
         $table = $restaurant->tables()->where('active', true)->firstOrFail();
+        $smartLink = $table->smartLink()->firstOrFail();
 
         $this->actingAs($user)->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
             ->get(route('restaurant.more'))
             ->assertOk()
-            ->assertSee(route('order.flow.dine_in.show', $table->token))
+            ->assertDontSee(route('order.flow.dine_in.show', $table->token), false)
+            ->assertSee(route('smart.open', $smartLink->code), false)
+            ->assertSee(route('smart.qr', $smartLink->code), false)
             ->assertSee(route('order.flow.delivery.show', $restaurant->id))
             ->assertSee('Copiar link')
             ->assertSee('Domicilio')

@@ -34,6 +34,10 @@ class Restaurant extends Model
         'longitude',
         'instagram',
         'status',
+        'order_flow_mode',
+        'command_output_mode',
+        'ticket_paper_width',
+        'show_prices_on_ticket',
         'accent_color',
         'secondary_color',
         'theme_palette',
@@ -41,6 +45,7 @@ class Restaurant extends Model
         'plan_id',
         'billing_cycle',
         'expires_at',
+        'trial_ends_at',
         'service_status',
         'currency',
         'timezone',
@@ -51,12 +56,14 @@ class Restaurant extends Model
     {
         return [
             'delivery_paused' => 'boolean',
+            'show_prices_on_ticket' => 'boolean',
             'base_prep_minutes' => 'integer',
             'latitude' => 'float',
             'longitude' => 'float',
             'whatsapp_config' => 'array',
             'plan_id' => 'integer',
             'expires_at' => 'date',
+            'trial_ends_at' => 'datetime',
             'grace_days' => 'integer',
         ];
     }
@@ -121,6 +128,62 @@ class Restaurant extends Model
         return $this->hasMany(Order::class);
     }
 
+    public function tableSessions()
+    {
+        return $this->hasMany(TableSession::class);
+    }
+
+    public function orderRounds()
+    {
+        return $this->hasMany(OrderRound::class);
+    }
+
+    public static function orderFlowModes(): array
+    {
+        return ['direct_to_kitchen', 'require_confirmation'];
+    }
+
+    public static function commandOutputModes(): array
+    {
+        return ['kds_only', 'browser_print', 'hybrid'];
+    }
+
+    public static function ticketPaperWidths(): array
+    {
+        return ['58mm', '80mm', 'a4'];
+    }
+
+    public function orderFlowMode(): string
+    {
+        $mode = (string) ($this->order_flow_mode ?? '');
+
+        return in_array($mode, self::orderFlowModes(), true) ? $mode : 'direct_to_kitchen';
+    }
+
+    public function commandOutputMode(): string
+    {
+        $mode = (string) ($this->command_output_mode ?? '');
+
+        return in_array($mode, self::commandOutputModes(), true) ? $mode : 'kds_only';
+    }
+
+    public function ticketPaperWidth(): string
+    {
+        $width = strtolower((string) ($this->ticket_paper_width ?? ''));
+
+        return in_array($width, self::ticketPaperWidths(), true) ? $width : '80mm';
+    }
+
+    public function showPricesOnTicket(): bool
+    {
+        return (bool) ($this->show_prices_on_ticket ?? false);
+    }
+
+    public function requiresOrderConfirmation(): bool
+    {
+        return $this->orderFlowMode() === 'require_confirmation';
+    }
+
     public function smartLinks()
     {
         return $this->hasMany(SmartLink::class);
@@ -161,7 +224,7 @@ class Restaurant extends Model
     {
         $config = is_array($this->whatsapp_config) ? $this->whatsapp_config : [];
 
-        return (bool) ($config['payment_proof_required'] ?? false);
+        return $this->paymentProofAlertsEnabled() && (bool) ($config['payment_proof_required'] ?? false);
     }
 
     /**
@@ -267,21 +330,54 @@ class Restaurant extends Model
      */
     public function whatsappBotEnabled(): bool
     {
-        $plan = $this->plan;
+        return app(\App\Services\PlanEntitlementService::class)->whatsappAiEnabled($this);
+    }
 
-        if ($plan instanceof Plan) {
-            return (bool) $plan->whatsapp_bot_enabled;
-        }
+    public function paymentProofAlertsEnabled(): bool
+    {
+        return app(\App\Services\PlanEntitlementService::class)->paymentProofAlertsEnabled($this);
+    }
 
-        return true;
+    public function planSlug(): ?string
+    {
+        return app(\App\Services\PlanEntitlementService::class)->slugFor($this);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function planLimits(): ?array
+    {
+        return app(\App\Services\PlanEntitlementService::class)->limitsFor($this);
+    }
+
+    public function trialEndsAt(): ?Carbon
+    {
+        return app(\App\Services\PlanEntitlementService::class)->trialEndsAt($this);
+    }
+
+    public function trialExpired(?\DateTimeInterface $at = null): bool
+    {
+        return app(\App\Services\PlanEntitlementService::class)->trialExpired($this, $at);
     }
 
     /** Límite de usuarios del plan. Null = ilimitado. */
     public function maxUsers(): ?int
     {
-        $plan = $this->plan;
+        return app(\App\Services\PlanEntitlementService::class)->maxUsers($this);
+    }
 
-        return $plan instanceof Plan ? $plan->maxUsers() : null;
+    public function maxBranches(): ?int
+    {
+        return app(\App\Services\PlanEntitlementService::class)->maxBranches($this);
+    }
+
+    public function maxWhatsappInstances(): ?int
+    {
+        return app(\App\Services\PlanEntitlementService::class)->maxWhatsappInstances($this);
+    }
+
+    public function canAddWhatsappInstance(?string $instanceName = null): bool
+    {
+        return app(\App\Services\PlanEntitlementService::class)->canCreateWhatsappInstance($this, $instanceName);
     }
 
     public function userCount(): int

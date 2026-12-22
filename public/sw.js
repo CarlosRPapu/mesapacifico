@@ -1,77 +1,175 @@
-const CACHE='phygital-v7';
-const STATIC=['/icons/icon-192.png','/icons/icon-512.png','/manifest.webmanifest'];
-// Rutas públicas que sí conviene conservar para que la carta y el estado del
+const VERSION = 'v9';
+const CACHE = `mesapacifico-${VERSION}`;
+const LEGACY_PREFIXES = ['mesapacifico-', 'phygital-'];
+const PRECACHE = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+// Rutas públicas que conviene conservar para que la carta y el estado del
 // pedido sigan abriendo cuando el cliente pierde la señal. Nunca /app/.
-const PUBLIC_NAV=['/menu/','/pedidos/','/pedido/','/u/','/ubicacion/'];
-const isPublicNav=path=>PUBLIC_NAV.some(prefix=>path.startsWith(prefix));
+const PUBLIC_EXACT = ['/', '/solicitar', '/prueba-gratis', '/terminos', '/privacidad'];
+const PUBLIC_NAV = ['/menu/', '/mesa/', '/pedidos/', '/pedido/', '/u/', '/ubicacion/', '/l/'];
+const PRIVATE_EXACT = ['/app', '/admin', '/login', '/pin', '/plan-expirado'];
+const PRIVATE_PREFIXES = ['/app/', '/admin/', '/webhooks/', '/api/'];
+const NETWORK_TIMEOUT_MS = 4500;
+const OFFLINE_BODY = 'Sin conexión';
 
-self.addEventListener('install',event=>{
- event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(STATIC)).then(()=>self.skipWaiting()));
+const isPublicNav = path =>
+  PUBLIC_EXACT.includes(path) || PUBLIC_NAV.some(prefix => path.startsWith(prefix));
+
+const isPrivatePath = path =>
+  PRIVATE_EXACT.includes(path) || PRIVATE_PREFIXES.some(prefix => path.startsWith(prefix));
+
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE)
+      .then(cache => Promise.all(PRECACHE.map(url => cache.add(url).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
 });
 
-self.addEventListener('activate',event=>{
- event.waitUntil(Promise.all([
-   caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('phygital-')&&k!==CACHE).map(k=>caches.delete(k)))),
-   self.clients.claim()
- ]));
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(
+        keys
+          .filter(key => LEGACY_PREFIXES.some(prefix => key.startsWith(prefix)) && key !== CACHE)
+          .map(key => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
 });
 
-self.addEventListener('fetch',event=>{
- const req=event.request;
- if(req.method!=='GET')return;
- const url=new URL(req.url);
- if(url.origin!==self.location.origin)return;
+function offlineResponse() {
+  return new Response(OFFLINE_BODY, {
+    status: 503,
+    statusText: 'Offline',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
 
- // Navegaciones: red primero. Solo las rutas públicas se guardan para el modo
- // sin conexión; el panel autenticado (/app/) nunca se cachea.
- if(req.mode==='navigate'){
-   if(isPublicNav(url.pathname)){
-     event.respondWith(fetch(req).then(res=>{
-       if(res.ok){const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(req,clone));}
-       return res;
-     }).catch(()=>caches.match(req)));
-   }else{
-     event.respondWith(fetch(req).catch(()=>caches.match(req)));
-   }
-   return;
- }
+function storeInCache(request, response) {
+  const copy = response.clone();
+  caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {});
+}
 
- // Catálogo público: red primero, con la última copia como respaldo offline.
- if(/^\/menu\/[^/]+\/catalogo$/.test(url.pathname)){
-   event.respondWith(fetch(req).then(res=>{
-     if(res.ok){const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(req,clone));}
-     return res;
-   }).catch(()=>caches.match(req)));
-   return;
- }
+function networkFirst(request) {
+  return new Promise(resolve => {
+    let settled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      if (!settled) controller.abort();
+    }, NETWORK_TIMEOUT_MS);
 
- // CSS/JS: red primero para que una mejora visual no quede atrapada en una caché vieja.
- if(url.pathname.startsWith('/css/')||url.pathname.startsWith('/js/')){
-   event.respondWith(fetch(req).then(res=>{
-     const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(req,clone));return res;
-   }).catch(()=>caches.match(req)));
-   return;
- }
+    const finish = response => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(response);
+    };
 
- // Imágenes de productos y recursos estáticos: caché con actualización en segundo plano.
- if(url.pathname.startsWith('/storage/')||/\.(?:png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf)$/i.test(url.pathname)){
-   event.respondWith(caches.match(req).then(cached=>{
-     const network=fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(req,clone));}return res;}).catch(()=>cached);
-     return cached||network;
-   }));
- }
+    const fallback = () => {
+      caches.match(request)
+        .then(cached => finish(cached || offlineResponse()))
+        .catch(() => finish(offlineResponse()));
+    };
+
+    fetch(request, { signal: controller.signal, cache: 'no-cache' })
+      .then(response => {
+        if (response.ok) {
+          storeInCache(request, response);
+          finish(response);
+          return;
+        }
+        if (response.status >= 500) {
+          caches.match(request)
+            .then(cached => finish(cached || response))
+            .catch(() => finish(response));
+          return;
+        }
+        finish(response);
+      })
+      .catch(fallback);
+  });
+}
+
+function staleWhileRevalidate(request) {
+  return caches.match(request).then(cached => {
+    const network = fetch(request)
+      .then(response => {
+        if (response.ok) storeInCache(request, response);
+        return response;
+      })
+      .catch(() => cached || offlineResponse());
+
+    return cached || network;
+  });
+}
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const path = url.pathname;
+
+  // El panel autenticado, admin, webhooks y endpoints de sesión nunca se cachean.
+  if (isPrivatePath(path)) return;
+
+  // Navegación pública (landing, solicitud, carta, pedidos): red primero.
+  // Así cada dispositivo recibe el HTML nuevo sin purgar cachés manualmente.
+  if (request.mode === 'navigate') {
+    if (isPublicNav(path)) {
+      event.respondWith(networkFirst(request));
+    }
+    return;
+  }
+
+  // Catálogo público: red primero, con la última copia como respaldo offline.
+  if (/^\/menu\/[^/]+\/catalogo$/.test(path)) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  // CSS/JS/manifest: red primero para que una mejora no quede atrapada en caché vieja.
+  if (path.startsWith('/css/') || path.startsWith('/js/') || path === '/manifest.webmanifest') {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  // Fotos subidas (logos, portadas, productos): red primero para reflejar
+  // cambios de inmediato, con copia local como respaldo sin conexión.
+  if (path.startsWith('/storage/')) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  // Iconos, fuentes y recursos estáticos: caché con actualización en segundo plano.
+  if (/\.(?:png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf)$/i.test(path)) {
+    event.respondWith(staleWhileRevalidate(request));
+  }
 });
 
-self.addEventListener('push',event=>{
- let data={title:'Nuevo pedido',body:'Tienes un nuevo pedido.',data:{url:'/app/pedidos'}};
- try{data={...data,...event.data.json()};}catch(_){}
- event.waitUntil(self.registration.showNotification(data.title,{body:data.body,icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',data:data.data||{url:'/app/pedidos'}}));
+self.addEventListener('push', event => {
+  let data = { title: 'Nuevo pedido', body: 'Tienes un nuevo pedido.', data: { url: '/app/pedidos' } };
+  try { data = { ...data, ...event.data.json() }; } catch (_) {}
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: data.data || { url: '/app/pedidos' },
+  }));
 });
 
-self.addEventListener('notificationclick',event=>{
- event.notification.close();const url=event.notification.data?.url||'/app/pedidos';
- event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
-   for(const client of list){if('focus' in client){client.navigate(url);return client.focus();}}
-   return clients.openWindow(url);
- }));
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = event.notification.data?.url || '/app/pedidos';
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const client of list) {
+      if ('focus' in client) {
+        client.navigate(url);
+        return client.focus();
+      }
+    }
+    return clients.openWindow(url);
+  }));
 });

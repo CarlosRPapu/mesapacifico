@@ -9,26 +9,46 @@ use App\Notifications\NewOrderNotification;
 use App\Services\OrderCreationService;
 use App\Services\OrderPricingService;
 use App\Services\PaymentMethodsService;
+use App\Services\PublicMenuCache;
+use App\Services\TableSessionService;
 use Illuminate\Http\Request;
 
 class MenuController extends Controller
 {
-    public function __construct(private OrderPricingService $pricing) {}
+    public function __construct(private OrderPricingService $pricing, private TableSessionService $tableSessions) {}
 
     public function show(Request $request, string $slug){
-        $business=Business::where('slug',$slug)->where('active',true)->with(['restaurant.categories.products'])->firstOrFail();
+        $business=Business::where('slug',$slug)->where('active',true)->with('restaurant')->firstOrFail();
         abort_unless($business->restaurant,404);
         $restaurant=$business->restaurant;
-        $ctx=$request->session()->get('customer_table_'.$restaurant->id);
+        $ctx=$request->hasSession() ? $request->session()->get('customer_table_'.$restaurant->id) : null;
         $tableId=is_array($ctx) && (($ctx['expires_at']??0)>=now()->timestamp) ? ($ctx['id']??null) : null;
-        if(!$tableId)$request->session()->forget('customer_table_'.$restaurant->id);
+        if(!$tableId&&$request->hasSession())$request->session()->forget('customer_table_'.$restaurant->id);
         $table=$tableId ? $restaurant->tables()->whereKey($tableId)->where('active',true)->first() : null;
-        $categories=$restaurant->categories()->where('active',true)->with(['products'=>fn($q)=>$q->orderable()->orderBy('sort_order')])->get();
+        $tableSession=null;
+        $tableAccount=null;
+        $tableRounds=collect();
+        $origin=is_array($ctx) && in_array(($ctx['origin']??null),['qr','nfc','direct'],true) ? $ctx['origin'] : 'direct';
+
+        if($table){
+            $tableSession=$this->tableSessions->openOrJoin($table,$origin);
+            $tableAccount=$this->tableSessions->accountForSession($tableSession);
+            $tableRounds=$tableAccount['rounds'];
+            $ctx=is_array($ctx)?$ctx:[];
+            $ctx['id']=$table->id;
+            $ctx['expires_at']=$ctx['expires_at']??now()->addHours(2)->timestamp;
+            $ctx['session_id']=$tableSession->id;
+            $ctx['session_token']=$tableSession->token;
+            $ctx['origin']=$origin;
+            if($request->hasSession())$request->session()->put('customer_table_'.$restaurant->id,$ctx);
+        }
+
+        $categories=PublicMenuCache::categories($restaurant);
         $promotions=$this->pricing->activePromotions($restaurant);
         $this->decorateProducts($categories,$promotions);
         $combos=$this->orderableCombos($restaurant);
         $serviceActive=$restaurant->isServiceActive();
-        $response=response()->view('public.menu',compact('business','restaurant','table','categories','promotions','combos','serviceActive'));
+        $response=response()->view('public.menu',compact('business','restaurant','table','tableSession','tableAccount','tableRounds','origin','categories','promotions','combos','serviceActive'));
         // El menú depende de la sesión (mesa), así que se cachea solo en el
         // cliente/navegador y nunca en proxies compartidos.
         $response->headers->set('Cache-Control','private, max-age=30, stale-while-revalidate=120');
@@ -62,15 +82,12 @@ class MenuController extends Controller
      */
     private function catalogPayload(Request $request, Business $business, $restaurant): array
     {
-        $categories=$restaurant->categories()
-            ->where('active',true)
-            ->with(['products'=>fn($q)=>$q->orderable()->orderBy('sort_order')])
-            ->get();
+        $categories=PublicMenuCache::categories($restaurant);
         $promotions=$this->pricing->activePromotions($restaurant);
         $this->decorateProducts($categories,$promotions);
         $combos=$this->orderableCombos($restaurant);
 
-        $ctx=$request->session()->get('customer_table_'.$restaurant->id);
+        $ctx=$request->hasSession() ? $request->session()->get('customer_table_'.$restaurant->id) : null;
         $tableId=is_array($ctx) && (($ctx['expires_at']??0)>=now()->timestamp) ? ($ctx['id']??null) : null;
         $table=$tableId ? $restaurant->tables()->whereKey($tableId)->where('active',true)->first() : null;
 
@@ -165,9 +182,9 @@ class MenuController extends Controller
             'items'=>'productos del pedido','notes'=>'nota del pedido',
         ]);
 
-        $ctx=$request->session()->get('customer_table_'.$restaurant->id);
+        $ctx=$request->hasSession() ? $request->session()->get('customer_table_'.$restaurant->id) : null;
         $tableId=is_array($ctx) && (($ctx['expires_at']??0)>=now()->timestamp) ? ($ctx['id']??null) : null;
-        if(!$tableId)$request->session()->forget('customer_table_'.$restaurant->id);
+        if(!$tableId&&$request->hasSession())$request->session()->forget('customer_table_'.$restaurant->id);
         $table=$tableId ? $restaurant->tables()->whereKey($tableId)->where('active',true)->first() : null;
         abort_unless($table,422,'Para enviar un pedido, abre el menú desde el NFC o QR de tu mesa.');
 
@@ -200,14 +217,7 @@ class MenuController extends Controller
      */
     private function orderableCombos($restaurant): \Illuminate\Support\Collection
     {
-        return Combo::query()
-            ->where('restaurant_id',$restaurant->id)
-            ->where('is_active',true)
-            ->with(['items.product', 'restaurant'])
-            ->orderBy('name')
-            ->get()
-            ->filter(fn(Combo $combo)=>$combo->isOrderable())
-            ->values();
+        return PublicMenuCache::combos($restaurant);
     }
 
     public function track(string $token){ $order=Order::with(['restaurant.business','table','zone','items','histories'])->where('tracking_token',$token)->orWhere('order_number',$token)->firstOrFail(); return view('public.order_track',compact('order')); }

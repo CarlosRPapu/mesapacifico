@@ -207,14 +207,18 @@ class EvolutionWebhookController
         }
 
         if (! $restaurant->whatsappBotEnabled()) {
-            Log::info('Evolution webhook: bot de IA no incluido en el plan', [
+            $expiredTrial = $restaurant->planSlug() === 'piloto' && $restaurant->trialExpired();
+            $reason = $expiredTrial ? 'trial_expired' : 'plan_bot_disabled';
+
+            Log::info('Evolution webhook: bot de IA no disponible para el plan o prueba', [
                 'restaurant_id' => $restaurant->id,
                 'plan_id' => $restaurant->plan_id,
+                'reason' => $reason,
             ]);
 
             return response()->json([
                 'ok' => true,
-                'ignored' => 'plan_bot_disabled',
+                'ignored' => $reason,
                 'restaurant_id' => $restaurant->id,
             ]);
         }

@@ -9,7 +9,10 @@
 @php($ordersOpen = $availability['state'] === 'open')
 @php($heroCoverFile = $restaurant->cover_path ? storage_path('app/public/'.$restaurant->cover_path) : null)
 @php($heroCoverUrl = $heroCoverFile ? asset('storage/'.$restaurant->cover_path).'?v='.(file_exists($heroCoverFile) ? filemtime($heroCoverFile) : '1') : null)
-<div class="menu-shell" data-menu-root data-restaurant-id="{{ $restaurant->id }}" data-table-id="{{ $table?->id ?? 0 }}" data-table-token="{{ $table?->token }}" data-slug="{{ $business->slug }}" data-catalog-url="{{ route('public.menu.catalog', $business->slug) }}" data-category="all" data-can-order="{{ $table && $ordersOpen ? '1' : '0' }}" data-service-active="{{ $ordersOpen ? '1' : '0' }}">
+@php($tableSession = $tableSession ?? null)
+@php($tableAccount = $tableAccount ?? null)
+@php($origin = $origin ?? 'direct')
+<div class="menu-shell" data-menu-root data-restaurant-id="{{ $restaurant->id }}" data-table-id="{{ $table?->id ?? 0 }}" data-table-token="{{ $table?->token }}" data-session-token="{{ $tableSession?->token }}" data-origin="{{ $origin }}" data-slug="{{ $business->slug }}" data-catalog-url="{{ route('public.menu.catalog', $business->slug) }}" data-category="all" data-can-order="{{ $table && $ordersOpen ? '1' : '0' }}" data-service-active="{{ $ordersOpen ? '1' : '0' }}">
     <div class="offline-banner" id="offlineBanner" data-order-queue hidden role="status" aria-live="polite">
         <span class="offline-banner-dot" aria-hidden="true"></span>
         <div class="offline-banner-copy">
@@ -32,6 +35,17 @@
         </div>
         @if($table)<span class="table-pill">Mesa · {{ preg_replace('/[^0-9A-Za-zÁÉÍÓÚáéíóúÑñ -]/u','',$table->name) }}</span>@endif
     </header>
+
+    @if($table && $tableSession)
+        <section class="table-session-panel" aria-label="Resumen de tu mesa">
+            <div class="table-session-copy">
+                <span class="eyebrow">Tu mesa</span>
+                <strong>{{ $table->name }} · {{ $tableAccount['rounds_count'] ?? 0 }} {{ ($tableAccount['rounds_count'] ?? 0) === 1 ? 'ronda' : 'rondas' }}</strong>
+                <span class="small muted">Pedido acumulado: ${{ number_format((float) ($tableAccount['total'] ?? 0), 0, ',', '.') }} · {{ strtoupper($origin) }}</span>
+            </div>
+            <a class="table-session-link" href="{{ route('order.flow.dine_in.show', $table->token) }}">Ver lo pedido de mi mesa →</a>
+        </section>
+    @endif
 
     <main class="menu-main">
         <header class="restaurant-home {{ $restaurant->cover_path ? 'has-media' : 'no-media' }}" data-home-hero aria-label="Presentación del restaurante">
@@ -251,6 +265,10 @@
     <div class="dialog-body">
         <div class="dialog-cart-header"><div><span class="eyebrow">Antes de enviar</span><h2>Tu pedido</h2></div><button id="closeCart" class="dialog-close dialog-close-static" type="button" aria-label="Cerrar">✕</button></div>
         <div id="cartItems"></div>
+        <label class="field-block table-alias-block" for="orderAlias">
+            <span>Tu nombre <span>(opcional)</span></span>
+            <input id="orderAlias" class="alias-input" type="text" maxlength="60" placeholder="Ej. Ana" autocomplete="nickname">
+        </label>
         <div class="field-block order-note-block"><label for="orderNotes">¿Algo que debamos saber? <span>(opcional)</span></label><textarea id="orderNotes" class="note" maxlength="500" placeholder="Ej. Todo junto, sin cubiertos o alguna indicación general…"></textarea><small class="field-hint">Esta nota aplica a todo el pedido.</small></div>
         @include('public.partials.payment_methods', ['paymentMethods' => $paymentMethods, 'paymentProofRequired' => $paymentProofRequired, 'cashUnavailable' => $cashUnavailable, 'cashWindowLabel' => $cashWindowLabel])
         <div id="cartPromotion" class="cart-promotion" hidden></div>
@@ -261,4 +279,4 @@
 
 <div id="menuToast" class="menu-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 @endsection
-@push('scripts')@php($menuUiJsV = @filemtime(public_path('js/menu-ui.js')) ?: '1')@php($menuJsV = @filemtime(public_path('js/menu.js')) ?: '1')@php($paymentJsV = @filemtime(public_path('js/payment-methods.js')) ?: '1')<script src="{{ asset('js/payment-methods.js') }}?v={{ $paymentJsV }}" defer></script><script src="{{ asset('js/menu-ui.js') }}?v={{ $menuUiJsV }}" defer></script><script src="{{ asset('js/menu.js') }}?v={{ $menuJsV }}" defer></script>@endpush
+@push('scripts')<script src="@assetv('js/payment-methods.js')" defer></script><script src="@assetv('js/menu-ui.js')" defer></script><script src="@assetv('js/menu.js')" defer></script>@endpush

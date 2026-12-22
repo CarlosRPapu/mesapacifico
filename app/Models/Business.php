@@ -7,6 +7,7 @@ class Business extends Model
     protected $fillable=['name','slug','type','logo_path','google_review_url','active'];
     protected function casts(): array { return ['active'=>'boolean']; }
     public function restaurant(){ return $this->hasOne(Restaurant::class); }
+    public function restaurants(){ return $this->hasMany(Restaurant::class); }
     public function users(){ return $this->hasMany(User::class); }
     public function smartLinks(){ return $this->hasMany(SmartLink::class); }
     public function subscriptions(){ return $this->hasMany(Subscription::class); }

@@ -209,6 +209,7 @@
                 @else
                     <span class="badge {{ $reception['paused'] ? 'pending' : 'paid' }}">Pedidos {{ $reception['paused'] ? 'pausados' : 'activos' }}</span>
                 @endif
+                <a class="btn btn-secondary" href="{{ route('restaurant.kds.index') }}">Pantalla cocina</a>
             </div>
         </div>
 

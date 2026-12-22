@@ -224,6 +224,8 @@ class WhatsAppConversationManager
         $allProducts = $this->menuProducts($restaurant);
         $zones = $this->zones($restaurant);
         $paymentMethods = $this->paymentMethods($context, $restaurant);
+        $paymentProofsEnabled = $restaurant->paymentProofAlertsEnabled();
+        $draft['payment_proofs_enabled'] = $paymentProofsEnabled;
 
         // Identidad persistente: el teléfono resuelto por Evolution (@s.whatsapp.net,
         // senderPn) o el guardado previamente para un JID @lid se usa como dato de
@@ -251,7 +253,8 @@ class WhatsAppConversationManager
             $isQuestion = false;
         }
 
-        $isReceiptMedia = $incomingMedia !== []
+        $isReceiptMedia = $paymentProofsEnabled
+            && $incomingMedia !== []
             && $this->requiresPaymentProof($draft)
             && $missingBefore === []
             && ! $this->isCompleted($draft);
@@ -286,7 +289,7 @@ class WhatsAppConversationManager
         // Comprobante enviado después de crear el pedido (ej. tras decir "ya
         // transferí"): se asocia al último pedido del cliente para que aparezca
         // en el panel y pueda validarse, sin crear órdenes nuevas.
-        if ($incomingMedia !== [] && ! $isReceiptMedia) {
+        if ($paymentProofsEnabled && $incomingMedia !== [] && ! $isReceiptMedia) {
             $attachedOrder = $this->attachProofToLastOrder($restaurant, $draft, $incomingMedia, $incoming);
 
             if ($attachedOrder instanceof Order) {
@@ -756,7 +759,7 @@ class WhatsAppConversationManager
 
         $order = null;
         $confirmationText = null;
-        $requiresPaymentProof = $this->requiresPaymentProof($draft);
+        $requiresPaymentProof = $paymentProofsEnabled && $this->requiresPaymentProof($draft);
         $paymentReported = $this->reportsPaymentProof($normalized, $draft);
         $confirmationGiven = $this->isConfirmation($normalized);
 
@@ -2974,6 +2977,10 @@ class WhatsAppConversationManager
 
     private function requiresPaymentProof(array $draft): bool
     {
+        if (($draft['payment_proofs_enabled'] ?? true) === false) {
+            return false;
+        }
+
         return in_array(strtolower(trim((string) ($draft['payment_method'] ?? ''))), [
             'transferencia', 'billetera', 'nequi', 'daviplata', 'bre_b',
         ], true);
@@ -4861,6 +4868,10 @@ class WhatsAppConversationManager
      */
     private function attachProofToLastOrder(Restaurant $restaurant, array &$draft, array $media, array $incoming): ?Order
     {
+        if (! $restaurant->paymentProofAlertsEnabled()) {
+            return null;
+        }
+
         $lastOrder = is_array($draft['last_order'] ?? null) ? $draft['last_order'] : [];
         $orderId = (int) ($lastOrder['id'] ?? 0);
 

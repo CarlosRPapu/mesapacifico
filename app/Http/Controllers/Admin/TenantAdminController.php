@@ -133,6 +133,11 @@ class TenantAdminController extends Controller
             'plan_id' => $plan->id,
             'billing_cycle' => $data['billing_cycle'],
             'expires_at' => $newExpiresAt,
+            'trial_ends_at' => ($data['billing_cycle'] === 'pilot' || $plan->slug === Plan::SLUG_PILOT)
+                ? ($newExpiresAt !== null
+                    ? $newExpiresAt->copy()->endOfDay()
+                    : today()->addDays((int) config('mesa_pacifico_plans.piloto.trial_days', 15))->endOfDay())
+                : null,
         ];
 
         // Si el bloqueo venía del vencimiento del plan, extenderlo con una

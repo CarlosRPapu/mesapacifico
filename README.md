@@ -62,7 +62,7 @@ El comando `webpush:vapid` genera `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY`. Mant
 **Cámbialas antes de producción.**
 
 Rol	Email	Contraseña	PIN
-Superadmin	admin@demo.test	Cambiar123!	1234
+Superadmin	admin@demo.test	1234	1234
 Owner · El Pacífico	restaurante@demo.test	Demo12345!	2468
 Owner · Restaurante Demo	demo.restaurante@example.com	Demo12345!	1234
 

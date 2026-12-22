@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PublicMenuCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -69,6 +70,9 @@ class Product extends Model
                 $product->available = false;
             }
         });
+
+        static::saved(fn (Product $product) => PublicMenuCache::forget((int) $product->restaurant_id));
+        static::deleted(fn (Product $product) => PublicMenuCache::forget((int) $product->restaurant_id));
     }
 
     /**

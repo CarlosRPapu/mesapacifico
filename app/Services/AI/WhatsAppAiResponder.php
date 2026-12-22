@@ -50,6 +50,24 @@ class WhatsAppAiResponder
         $startedAt = microtime(true);
         $recipientKey = $recipient !== null && trim($recipient) !== '' ? trim($recipient) : 'unknown';
 
+        if (! $restaurant->whatsappBotEnabled()) {
+            $elapsedMs = $this->elapsedMs($startedAt);
+            $text = $restaurant->planSlug() === 'piloto' && $restaurant->trialExpired()
+                ? 'Tu prueba gratuita de WhatsApp con IA terminó. Activa un plan para seguir respondiendo automáticamente.'
+                : 'El bot de WhatsApp con IA no está incluido en el plan actual.';
+            $this->conversation->recordAssistant($restaurant->getKey(), $recipientKey, $text);
+
+            return [
+                'text' => $text,
+                'used_ai' => false,
+                'provider' => $ai['provider'],
+                'model' => $ai['model'],
+                'elapsed_ms' => $elapsedMs,
+                'order_id' => null,
+                'order_number' => null,
+            ];
+        }
+
         if (! $restaurant->isServiceActive()) {
             $elapsedMs = $this->elapsedMs($startedAt);
             $text = 'El restaurante no está recibiendo pedidos en este momento. Intenta nuevamente más tarde.';

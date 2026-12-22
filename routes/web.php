@@ -4,23 +4,31 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\BillingAdminController;
 use App\Http\Controllers\Admin\BusinessAdminController;
 use App\Http\Controllers\Admin\PlanAdminController;
+use App\Http\Controllers\Admin\PlanRequestAdminController;
 use App\Http\Controllers\Admin\TenantAdminController;
 use App\Http\Controllers\Admin\TrialAdminController;
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\Public\DeliveryLocationController;
+use App\Http\Controllers\Public\LandingController;
 use App\Http\Controllers\Public\LegalController;
 use App\Http\Controllers\Public\MenuController;
 use App\Http\Controllers\Public\OrderFlowController;
+use App\Http\Controllers\Public\PlanOnboardingController;
 use App\Http\Controllers\Public\QrController;
 use App\Http\Controllers\Public\SmartLinkController;
+use App\Http\Controllers\Public\TableOrderController;
 use App\Http\Controllers\Restaurant\ClosingController;
 use App\Http\Controllers\Restaurant\ComboController;
 use App\Http\Controllers\Restaurant\DashboardController;
+use App\Http\Controllers\Restaurant\KdsController;
 use App\Http\Controllers\Restaurant\MoreController;
 use App\Http\Controllers\Restaurant\MenuImportController;
 use App\Http\Controllers\Restaurant\MenuPhotoController;
 use App\Http\Controllers\Restaurant\OrderController;
 use App\Http\Controllers\Restaurant\PaymentValidatorController;
+use App\Http\Controllers\Restaurant\PlanController as RestaurantPlanController;
 use App\Http\Controllers\Restaurant\ProductController;
 use App\Http\Controllers\Restaurant\PromotionController;
 use App\Http\Controllers\Restaurant\PushController;
@@ -30,30 +38,24 @@ use App\Http\Controllers\Restaurant\ZoneController;
 use App\Http\Controllers\Webhook\WhatsAppWebhookController;
 use App\Http\Controllers\Webhooks\EvolutionWebhookController;
 use App\Http\Middleware\VerifyWhatsAppWebhook;
-use App\Models\Combo;
 use App\Models\Order;
-use App\Models\Product;
 use App\Models\Restaurant;
-use App\Models\RestaurantTable;
-use App\Models\Zone;
 use App\Services\OrderInventoryService;
 use App\Services\OrderStatusTransitionService;
+use App\Services\PublicMenuCache;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    if (auth()->check()) {
-        if (auth()->user()->role === 'superadmin') {
-            return redirect()->route('admin.dashboard');
-        }
+Route::get('/', LandingController::class)->name('landing');
 
-        return session('pin_verified') ? redirect()->route('restaurant.dashboard') : redirect()->route('pin.show');
-    }
-
-    return redirect()->route('login');
-});
+// Selección de planes y prueba gratis (sin obligar a iniciar sesión).
+Route::get('/solicitar', [PlanOnboardingController::class, 'show'])->name('planes.solicitar');
+Route::post('/solicitar', [PlanOnboardingController::class, 'store'])->middleware('throttle:20,1')->name('planes.solicitar.store');
+Route::get('/prueba-gratis', function () {
+    return redirect()->route('planes.solicitar', ['plan' => 'piloto', 'trial' => 1]);
+})->name('planes.prueba');
 
 Route::get('/login', function () {
     if (! auth()->check()) {
@@ -69,6 +71,11 @@ Route::get('/login', function () {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.store');
+
+    Route::get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'showReset'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1')->name('password.store');
 });
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 Route::post('/lock', [AuthController::class, 'lock'])->middleware('auth')->name('lock');
@@ -134,52 +141,21 @@ Route::post('/webhooks/evolution/{instance}', EvolutionWebhookController::class)
     ->name('webhooks.evolution');
 
 Route::post('/pedidos/dine_in/{token}', [OrderFlowController::class, 'dineIn'])->middleware('throttle:20,1')->name('order.flow.dine_in');
+Route::post('/pedidos/dine_in/{token}/rondas', [TableOrderController::class, 'storeByTableToken'])->middleware('throttle:30,1')->name('order.flow.dine_in.rounds');
+Route::get('/pedidos/dine_in/{token}/resumen', [TableOrderController::class, 'summaryByTableToken'])->middleware('throttle:60,1')->name('order.flow.dine_in.summary');
 Route::post('/pedidos/delivery', [OrderFlowController::class, 'delivery'])->middleware('throttle:20,1')->name('order.flow.delivery');
 
-Route::get('/pedidos/dine_in/{token}', function (string $token) {
-    $table = RestaurantTable::where('token', $token)->where('active', true)->firstOrFail();
+Route::get('/mesa/{sessionToken}', [TableOrderController::class, 'showBySessionToken'])->middleware('throttle:60,1')->name('public.table_session.show');
+Route::post('/mesa/{sessionToken}/rondas', [TableOrderController::class, 'storeBySessionToken'])->middleware('throttle:30,1')->name('public.table_session.rounds');
 
-    $restaurant = $table->restaurant;
-    if (! $restaurant) {
-        abort(404);
-    }
-
-    $products = Product::where('restaurant_id', $restaurant->id)
-        ->orderable()
-        ->orderBy('sort_order')
-        ->orderBy('name')
-        ->get();
-
-    return view('public.dine_in', [
-        'table' => $table,
-        'restaurant' => $restaurant,
-        'products' => $products,
-        'serviceActive' => $restaurant->isServiceActive(),
-    ]);
-})->name('order.flow.dine_in.show');
+Route::get('/pedidos/dine_in/{token}', [TableOrderController::class, 'showByTableToken'])->name('order.flow.dine_in.show');
 
 Route::get('/pedidos/delivery/{restaurant}', function (string $restaurant) {
     $restaurant = Restaurant::findOrFail($restaurant);
 
-    $products = Product::where('restaurant_id', $restaurant->id)
-        ->orderable()
-        ->orderBy('sort_order')
-        ->orderBy('name')
-        ->get();
-
-    $zones = Zone::where('restaurant_id', $restaurant->id)
-        ->where('active', true)
-        ->orderBy('name')
-        ->get();
-
-    $combos = Combo::query()
-        ->where('restaurant_id', $restaurant->id)
-        ->where('is_active', true)
-        ->with(['items.product', 'restaurant'])
-        ->orderBy('name')
-        ->get()
-        ->filter(fn (Combo $combo) => $combo->isOrderable())
-        ->values();
+    $products = PublicMenuCache::products($restaurant);
+    $zones = PublicMenuCache::zones($restaurant);
+    $combos = PublicMenuCache::combos($restaurant);
 
     return view('public.delivery', [
         'restaurant' => $restaurant,
@@ -191,6 +167,10 @@ Route::get('/pedidos/delivery/{restaurant}', function (string $restaurant) {
 })->name('order.flow.delivery.show');
 
 Route::middleware('auth')->group(function () {
+    Route::get('/cuenta', [AccountController::class, 'edit'])->name('account.edit');
+    Route::put('/cuenta/correo', [AccountController::class, 'updateEmail'])->name('account.email.update');
+    Route::put('/cuenta/contrasena', [AccountController::class, 'updatePassword'])->name('account.password.update');
+
     Route::post('/impersonar/salir', [TenantAdminController::class, 'leaveImpersonation'])->name('admin.impersonate.leave');
 
     Route::get('/pin', [AuthController::class, 'showPin'])->name('pin.show');
@@ -229,6 +209,11 @@ Route::middleware('auth')->group(function () {
         Route::patch('/menu/{product}/stock', [ProductController::class, 'stock'])->name('restaurant.products.stock');
         Route::patch('/menu/restaurar-disponibilidad', [ProductController::class, 'restoreAvailability'])->name('restaurant.products.restore');
         Route::patch('/menu/reactivar-agotados', [ProductController::class, 'reactivateSoldOut'])->name('restaurant.products.reactivate');
+    });
+
+    // Cambio/solicitud de plan accesible incluso si el servicio está vencido.
+    Route::prefix('app')->middleware(['pin', 'role:owner'])->group(function () {
+        Route::get('/plan', [RestaurantPlanController::class, 'index'])->name('restaurant.plan');
     });
 
     Route::prefix('app')->middleware(['pin', 'role:owner', 'service'])->group(function () {
@@ -270,6 +255,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/zonas/{zone}', [ZoneController::class, 'update'])->name('restaurant.zones.update');
         Route::delete('/zonas/{zone}', [ZoneController::class, 'destroy'])->name('restaurant.zones.destroy');
         Route::put('/perfil', [SetupController::class, 'profile'])->name('restaurant.profile.update');
+        Route::put('/comandas', [SetupController::class, 'commandSettings'])->name('restaurant.commands.update');
         Route::put('/apariencia', [SetupController::class, 'appearance'])->name('restaurant.appearance.update');
         Route::put('/horario', [SetupController::class, 'schedule'])->name('restaurant.schedule.update');
         Route::put('/whatsapp', [SetupController::class, 'whatsapp'])->name('restaurant.whatsapp.update');
@@ -397,6 +383,19 @@ Route::middleware('auth')->group(function () {
         })->name('restaurant.operations.orders.status');
     });
 
+    Route::prefix('app')->middleware(['pin', 'role:owner,cashier,waiter,kitchen', 'service'])->group(function () {
+        Route::get('/kds', [KdsController::class, 'index'])->name('restaurant.kds.index');
+        Route::get('/kds/poll', [KdsController::class, 'poll'])->middleware('throttle:120,1')->name('restaurant.kds.poll');
+        Route::get('/kds/rondas/{round}/ticket', [KdsController::class, 'ticket'])->name('restaurant.kds.ticket');
+        Route::post('/kds/rondas/{round}/print', [KdsController::class, 'printTicket'])->name('restaurant.kds.print');
+        Route::post('/kds/rondas/{round}/confirm', [KdsController::class, 'confirm'])->middleware('role:owner,cashier,waiter')->name('restaurant.kds.confirm');
+        Route::post('/kds/rondas/{round}/preparing', [KdsController::class, 'markPreparing'])->name('restaurant.kds.preparing');
+        Route::post('/kds/rondas/{round}/ready', [KdsController::class, 'markReady'])->name('restaurant.kds.ready');
+        Route::post('/kds/rondas/{round}/served', [KdsController::class, 'markServed'])->name('restaurant.kds.served');
+        Route::post('/kds/rondas/{round}/cancel', [KdsController::class, 'cancel'])->middleware('role:owner,cashier')->name('restaurant.kds.cancel');
+        Route::get('/kds/mesas/{table}', [KdsController::class, 'tableAccount'])->name('restaurant.kds.table');
+    });
+
     Route::prefix('admin')->middleware('role:superadmin')->group(function () {
         Route::get('/', [AdminController::class, 'dashboard'])->name('admin.dashboard');
 
@@ -420,6 +419,9 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/planes', [PlanAdminController::class, 'index'])->name('admin.plans.index');
         Route::put('/planes/{plan}', [PlanAdminController::class, 'update'])->name('admin.plans.update');
+
+        Route::get('/solicitudes', [PlanRequestAdminController::class, 'index'])->name('admin.plan_requests.index');
+        Route::patch('/solicitudes/{planRequest}', [PlanRequestAdminController::class, 'update'])->name('admin.plan_requests.update');
 
         Route::post('/negocios',[AdminController::class, 'storeBusiness'])->name('admin.business.store');
         Route::post('/negocios/{business}/suscripcion',[BillingAdminController::class, 'store'])->name('admin.subscription.store');

@@ -117,7 +117,7 @@ class DemoRestaurantSeeder extends Seeder
         }
 
         foreach (['Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4'] as $i => $name) {
-            RestaurantTable::firstOrCreate(
+            $table = RestaurantTable::firstOrCreate(
                 ['restaurant_id' => $restaurant->id, 'name' => $name],
                 [
                     'code' => 'M'.($i + 1),
@@ -125,6 +125,19 @@ class DemoRestaurantSeeder extends Seeder
                     'active' => true,
                 ]
             );
+
+            if (! $table->smartLink()->exists()) {
+                do {
+                    $code = strtolower(\Illuminate\Support\Str::random(12));
+                } while (\App\Models\SmartLink::where('code', $code)->exists());
+
+                $business->smartLinks()->create([
+                    'restaurant_id' => $restaurant->id,
+                    'restaurant_table_id' => $table->id,
+                    'type' => 'menu',
+                    'code' => $code,
+                ]);
+            }
         }
 
         $zones = [

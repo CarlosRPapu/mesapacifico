@@ -4,6 +4,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Services\ImageService;
 use App\Services\ProductPhotoService;
+use App\Services\PublicMenuCache;
 use Illuminate\Http\Request;
 class ProductController extends Controller
 {
@@ -97,6 +98,8 @@ class ProductController extends Controller
                 'is_available'=>true,
                 'available'=>true,
             ]);
+
+        PublicMenuCache::forget((int) $r->id);
 
         $message = $affected > 0
             ? 'Se reactivaron '.$affected.' '.($affected === 1 ? 'plato' : 'platos').' y se reinició su stock del día.'

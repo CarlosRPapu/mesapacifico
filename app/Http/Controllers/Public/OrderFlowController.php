@@ -10,9 +10,11 @@ use App\Services\EstimatedTimeService;
 use App\Services\OrderCreationService;
 use App\Services\PaymentMethodsService;
 use App\Services\PaymentProofService;
+use App\Services\TableSessionService;
 use App\Services\WhatsAppNotificationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class OrderFlowController extends Controller
@@ -21,6 +23,7 @@ class OrderFlowController extends Controller
         private OrderCreationService $orders,
         private PaymentMethodsService $payments,
         private PaymentProofService $paymentProofs,
+        private TableSessionService $tableSessions,
     ) {}
 
     public function dineIn(Request $request, string $token, EstimatedTimeService $etaService, WhatsAppNotificationService $whatsappService)
@@ -48,6 +51,9 @@ class OrderFlowController extends Controller
             'cash_amount' => ['nullable', 'numeric', 'min:0'],
             'payment_proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'idempotency_key' => ['nullable', 'string', 'max:128'],
+            'diner_alias' => ['nullable', 'string', 'max:80'],
+            'guest_token' => ['nullable', 'string', 'max:64'],
+            'origin' => ['nullable', 'in:qr,nfc,direct'],
         ], [
             'items.required' => 'Agrega al menos un producto antes de enviar el pedido.',
             'items.array' => 'Los productos del pedido no son válidos. Recarga la página e inténtalo de nuevo.',
@@ -77,10 +83,33 @@ class OrderFlowController extends Controller
 
         $idempotencyKey = trim((string) $request->input('idempotency_key', ''));
 
-        $existing = $this->orders->findExistingOrder($restaurant, OrderCreationService::ORDER_TYPE_DINE_IN, $idempotencyKey);
+        if ($idempotencyKey === '') {
+            $idempotencyKey = (string) Str::uuid();
+        }
 
-        if ($existing instanceof Order) {
-            return response()->json($this->orderResponse($existing, $table->id, null), 200);
+        $existing = $this->tableSessions->findRoundByKey($idempotencyKey);
+
+        if ($existing instanceof \App\Models\OrderRound) {
+            if ((int) $existing->restaurant_table_id !== (int) $table->id) {
+                throw ValidationException::withMessages([
+                    'idempotency_key' => 'La clave de envío ya fue utilizada en otra mesa. Recarga la página e inténtalo de nuevo.',
+                ]);
+            }
+
+            $existingOrder = $existing->order;
+
+            if ($existingOrder instanceof Order) {
+                $payload = $this->orderResponse($existingOrder, $table->id, null);
+                $payload['round'] = [
+                    'id' => $existing->id,
+                    'round_number' => $existing->round_number,
+                    'label' => $existing->fullLabel(),
+                    'code' => $existing->roundLabel(),
+                    'status' => $existing->status,
+                ];
+
+                return response()->json($payload, 200);
+            }
         }
 
         $this->guardPayment($request, $restaurant, $data['payment_method'] ?? null);
@@ -88,17 +117,52 @@ class OrderFlowController extends Controller
         $proof = $this->storePaymentProof($request, $restaurant);
         $data = array_merge($data, $proof);
 
-        try {
-            $order = $this->orders->createDineIn($restaurant, $table, $data, [
-                'idempotency_key' => $idempotencyKey,
-            ]);
-        } catch (QueryException $e) {
-            $existing = $this->recoverIdempotentOrder($e, $restaurant, OrderCreationService::ORDER_TYPE_DINE_IN, $idempotencyKey, $proof);
+        $context = $request->hasSession() ? $request->session()->get('customer_table_'.$restaurant->id) : null;
+        $origin = $data['origin']
+            ?? $request->query('via')
+            ?? (is_array($context) ? ($context['origin'] ?? null) : null)
+            ?? 'direct';
 
-            return response()->json($this->orderResponse($existing, $table->id, null), 200);
+        try {
+            $result = $this->tableSessions->submitRound($table, $data, $idempotencyKey, [
+                'origin' => $origin,
+                'diner_alias' => $data['diner_alias'] ?? null,
+                'guest_token' => $data['guest_token'] ?? null,
+                'session_token' => is_array($context) ? ($context['session_token'] ?? null) : null,
+            ]);
+        } catch (ValidationException $e) {
+            $this->paymentProofs->delete($proof['payment_proof_path'] ?? null);
+
+            throw $e;
         }
 
-        return response()->json($this->orderResponse($order, $table->id, null), $order->wasRecentlyCreated ? 201 : 200);
+        if (! $result['created']) {
+            $this->paymentProofs->delete($proof['payment_proof_path'] ?? null);
+        }
+
+        $order = $result['order'];
+        $round = $result['round'];
+
+        $payload = $this->orderResponse($order, $table->id, null);
+        $payload['round'] = [
+            'id' => $round->id,
+            'round_number' => $round->round_number,
+            'label' => $round->fullLabel(),
+            'code' => $round->roundLabel(),
+            'status' => $round->status,
+            'status_label' => $round->statusLabel(),
+            'requires_confirmation' => (bool) $round->requires_confirmation,
+            'confirmed_at' => $round->confirmed_at?->toIso8601String(),
+            'origin' => $round->origin,
+            'diner_alias' => $round->diner_alias,
+            'items' => $round->items->map(fn ($item) => [
+                'product_name' => $item->product_name,
+                'quantity' => (int) $item->quantity,
+                'notes' => $item->notes,
+            ])->values()->all(),
+        ];
+
+        return response()->json($payload, $result['created'] ? 201 : 200);
     }
 
     public function delivery(Request $request, EstimatedTimeService $etaService, WhatsAppNotificationService $whatsappService)
@@ -235,6 +299,10 @@ class OrderFlowController extends Controller
      */
     private function storePaymentProof(Request $request, Restaurant $restaurant): array
     {
+        if (! $restaurant->paymentProofAlertsEnabled()) {
+            return [];
+        }
+
         if (! $request->hasFile('payment_proof')) {
             return [];
         }

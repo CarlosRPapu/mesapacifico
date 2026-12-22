@@ -8,11 +8,15 @@
 @php($paymentProofRequired = $restaurant->paymentProofRequired())
 @php($cashUnavailable = $restaurant->cashEnabled() && ! $restaurant->acceptsCashNow())
 @php($cashWindowLabel = $restaurant->cashWindowLabel())
-<div class="menu-shell" data-order-flow="dine_in" data-endpoint="{{ route('order.flow.dine_in',$table->token) }}">
+@php($session = $session ?? null)
+@php($account = $account ?? null)
+@php($rounds = $rounds ?? collect())
+@php($origin = $origin ?? 'direct')
+<div class="menu-shell" data-order-flow="dine_in" data-endpoint="{{ route('order.flow.dine_in.rounds',$table->token) }}" data-origin="{{ $origin }}" data-session-token="{{ $session?->token }}" data-restaurant-id="{{ $restaurant->id }}" data-table-id="{{ $table->id }}">
     <header class="menu-top">
         <div class="restaurant-brand">
             @if($restaurant->business?->logo_path)
-                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}">
+                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}" decoding="async">
             @else
                 <div class="brand-fallback">{{ strtoupper(substr($restaurant->business?->name ?? 'R',0,1)) }}</div>
             @endif
@@ -27,7 +31,7 @@
     <main class="menu-main">
         <section class="menu-hero" aria-label="Pedido en mesa">
             @if($restaurant->cover_path)
-                <img src="{{ asset('storage/'.$restaurant->cover_path) }}" alt="{{ $restaurant->business?->name }}" fetchpriority="high">
+                <img src="{{ asset('storage/'.$restaurant->cover_path) }}" alt="{{ $restaurant->business?->name }}" fetchpriority="high" decoding="async">
             @endif
             <div class="menu-hero-content">
                 <span class="eyebrow">Estás en</span>
@@ -35,6 +39,38 @@
                 <p>{{ $restaurant->description ?: 'Elige tus platos, ajusta cantidades y envía el pedido.' }}</p>
             </div>
         </section>
+
+        <section class="table-session-panel" aria-label="Lo que ha pedido tu mesa">
+            <div class="table-session-copy">
+                <span class="eyebrow">Tu mesa</span>
+                <strong>{{ $table->name }} · {{ $account['rounds_count'] ?? 0 }} {{ ($account['rounds_count'] ?? 0) === 1 ? 'ronda' : 'rondas' }}</strong>
+                <span class="small muted">Total acumulado: ${{ number_format((float) ($account['total'] ?? 0), 0, ',', '.') }} · Origen {{ strtoupper($origin) }}</span>
+            </div>
+            <a class="table-session-link" href="{{ route('public.menu', $restaurant->business->slug) }}">Volver al menú →</a>
+        </section>
+
+        @if($rounds->isNotEmpty())
+            <section class="menu-section" aria-label="Rondas de la mesa">
+                <div class="menu-section-title"><div><span class="eyebrow">En curso</span><h2>Lo que ya pidió tu mesa</h2></div><span class="catalog-meta">{{ $rounds->count() }} {{ $rounds->count() === 1 ? 'ronda' : 'rondas' }}</span></div>
+                <div class="product-list">
+                    @foreach($rounds as $round)
+                        <article class="menu-product" style="grid-template-columns:minmax(0,1fr)">
+                            <div class="product-copy">
+                                <div class="product-category">{{ $round->fullLabel() }} · {{ $round->statusLabel() }} · {{ $round->originLabel() }}</div>
+                                <strong>{{ $round->diner_alias ? 'Comensal: '.$round->diner_alias : 'Ronda de la mesa' }}</strong>
+                                <div class="small muted" style="margin-top:6px">
+                                    @foreach($round->items as $item)
+                                        <div>{{ $item->quantity }} × {{ $item->product_name }}@if($item->notes) — {{ $item->notes }}@endif</div>
+                                    @endforeach
+                                </div>
+                                @if($round->notes)<div class="small muted" style="margin-top:6px">Nota: {{ $round->notes }}</div>@endif
+                                <div class="menu-price" style="margin-top:6px">${{ number_format((float) $round->total, 0, ',', '.') }}</div>
+                            </div>
+                        </article>
+                    @endforeach
+                </div>
+            </section>
+        @endif
 
         <form id="dineInForm" class="menu-section" novalidate>
             @if(! $ordersOpen)
@@ -49,7 +85,7 @@
                         <article class="menu-product" data-product-id="{{ $product->id }}" data-price="{{ (float)$product->price }}" style="grid-template-columns:minmax(0,1fr) auto">
                             <div class="product-main">
                                 <div class="product-photo image-frame">
-                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" loading="lazy">@endif
+                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" loading="lazy" decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($product->name,0,1)) }}</span>
                                 </div>
                                 <div class="product-copy">
@@ -69,6 +105,11 @@
                 </div>
             @endif
 
+            <div class="field-block table-alias-block">
+                <label for="dinerAlias">Tu nombre <span>(opcional)</span></label>
+                <input id="dinerAlias" class="alias-input" data-alias type="text" maxlength="80" placeholder="Ej. Ana" autocomplete="nickname">
+            </div>
+
             <div class="field-block order-note-block">
                 <label for="orderNotes">¿Algo que debamos saber? <span>(opcional)</span></label>
                 <textarea id="orderNotes" class="note" data-notes maxlength="500" placeholder="Ej. Todo junto, sin cubiertos o alguna indicación general."></textarea>
@@ -84,12 +125,34 @@
 </div>
 @endsection
 @push('scripts')
-<script src="{{ asset('js/payment-methods.js') }}" defer></script>
+<script src="@assetv('js/payment-methods.js')" defer></script>
 <script>
 (()=>{
  const root=document.querySelector('[data-order-flow]');if(!root)return;
+ const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
  const form=document.getElementById('dineInForm');
  const endpoint=root.dataset.endpoint;
+ const origin=root.dataset.origin||'direct';
+ const sessionToken=root.dataset.sessionToken||'';
+ const restaurantId=root.dataset.restaurantId||'0';
+ const tableId=root.dataset.tableId||'0';
+ const guestKey=`guest_token_${restaurantId}_${tableId}`;
+ const aliasKey=`guest_alias_${restaurantId}_${tableId}`;
+ const aliasInput=root.querySelector('[data-alias]');
+ if(aliasInput){
+  try{aliasInput.value=localStorage.getItem(aliasKey)||'';}catch(_){}
+  aliasInput.addEventListener('input',()=>{try{localStorage.setItem(aliasKey,aliasInput.value.trim());}catch(_){}});
+ }
+ function getGuestToken(){
+  let token='';
+  try{token=localStorage.getItem(guestKey)||'';}catch(_){}
+  token=token.trim();
+  if(!token){
+   token=window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
+   try{localStorage.setItem(guestKey,token);}catch(_){}
+  }
+  return token;
+ }
  const money=n=>'$'+Number(n).toLocaleString('es-CO',{maximumFractionDigits:0});
  function submitKeyStore(){return 'order_submit_key_dine_'+endpoint;}
  function getSubmitKey(){
@@ -140,6 +203,11 @@
   if(cashAmount!==null)formData.append('cash_amount',String(cashAmount));
   if(proof)formData.append('payment_proof',proof);
   formData.append('idempotency_key',getSubmitKey());
+  formData.append('origin',origin);
+  formData.append('guest_token',getGuestToken());
+  if(sessionToken)formData.append('session_token',sessionToken);
+  const alias=(aliasInput?.value||'').trim();
+  if(alias)formData.append('diner_alias',alias);
   try{
    const controller=new AbortController();
    const timeout=setTimeout(()=>controller.abort(),20000);
@@ -152,10 +220,10 @@
     const msg=(data.errors?Object.values(data.errors).flat()[0]:data.message)||'No se pudo enviar el pedido.';
     fb.textContent=msg;btn.disabled=false;btn.textContent='Enviar pedido';return;
    }
-   const token=data.order?.tracking_token||data.reference?.tracking_token;
    clearSubmitKey();
-   if(token){window.location.href='/pedido/'+token;}
-   else{fb.textContent='Pedido enviado. Consulta con el personal.';}
+   btn.textContent='Comanda enviada';
+   await new Promise(resolve=>setTimeout(resolve,reducedMotion?50:420));
+   window.location.reload();
   }catch(_){
    fb.textContent='Error de conexión. Intenta nuevamente.';
    btn.disabled=false;btn.textContent='Enviar pedido';

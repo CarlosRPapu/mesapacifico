@@ -39,6 +39,70 @@
         </div>
     @endif
 
+    @if(auth()->user()->hasRole('owner') && $r)
+        @php($cf = $submitted === 'commands')
+        @php($flowMode = $cf ? old('order_flow_mode', $r->orderFlowMode()) : $r->orderFlowMode())
+        @php($outputMode = $cf ? old('command_output_mode', $r->commandOutputMode()) : $r->commandOutputMode())
+        @php($paperWidth = $cf ? old('ticket_paper_width', $r->ticketPaperWidth()) : $r->ticketPaperWidth())
+        @php($showPrices = $cf ? (bool) old('show_prices_on_ticket', $r->showPricesOnTicket()) : $r->showPricesOnTicket())
+        <details class="card" id="comandas" @if($cf) open @endif style="margin-bottom:12px">
+            <summary style="cursor:pointer;font-weight:800">Comandas de mesa (QR/NFC), cocina e impresión</summary>
+            <div class="spacer"></div>
+            <div class="small muted">
+                Define cómo se procesan las rondas de mesa y cómo se entregan a cocina. Puedes trabajar solo con la pantalla KDS, imprimir tickets desde el navegador o combinar ambos.
+            </div>
+            <div class="spacer"></div>
+            <div class="inline" style="margin-bottom:12px">
+                <a class="btn btn-primary" href="{{ route('restaurant.kds.index') }}">Abrir pantalla de cocina</a>
+                <span class="small muted">También puedes abrirla desde Pedidos.</span>
+            </div>
+            <form class="form-grid" method="post" action="{{ route('restaurant.commands.update') }}" novalidate>
+                @csrf
+                @method('PUT')
+                <input type="hidden" name="form_id" value="commands">
+                <div class="m-grid two">
+                    <label class="m-field">
+                        <span class="label">Flujo de comandas</span>
+                        <select class="select @if($cf && $errors->has('order_flow_mode')) is-invalid @endif" name="order_flow_mode">
+                            <option value="direct_to_kitchen" @selected($flowMode === 'direct_to_kitchen')>Entrada directa a cocina</option>
+                            <option value="require_confirmation" @selected($flowMode === 'require_confirmation')>Requiere aceptar en caja/mesero</option>
+                        </select>
+                        @includeWhen($cf, 'partials.field-error', ['field' => 'order_flow_mode', 'id' => 'commands-order_flow_mode-error'])
+                    </label>
+                    <label class="m-field">
+                        <span class="label">Salida de la comanda</span>
+                        <select class="select @if($cf && $errors->has('command_output_mode')) is-invalid @endif" name="command_output_mode">
+                            <option value="kds_only" @selected($outputMode === 'kds_only')>Solo pantalla (KDS)</option>
+                            <option value="browser_print" @selected($outputMode === 'browser_print')>Impresión desde el navegador</option>
+                            <option value="hybrid" @selected($outputMode === 'hybrid')>Pantalla + impresión</option>
+                        </select>
+                        @includeWhen($cf, 'partials.field-error', ['field' => 'command_output_mode', 'id' => 'commands-command_output_mode-error'])
+                    </label>
+                </div>
+                <div class="m-grid two">
+                    <label class="m-field">
+                        <span class="label">Ancho de papel del ticket</span>
+                        <select class="select @if($cf && $errors->has('ticket_paper_width')) is-invalid @endif" name="ticket_paper_width">
+                            <option value="58mm" @selected($paperWidth === '58mm')>58 mm (impresora térmica)</option>
+                            <option value="80mm" @selected($paperWidth === '80mm')>80 mm (impresora térmica)</option>
+                            <option value="a4" @selected($paperWidth === 'a4')>A4 (hoja normal / pruebas)</option>
+                        </select>
+                        @includeWhen($cf, 'partials.field-error', ['field' => 'ticket_paper_width', 'id' => 'commands-ticket_paper_width-error'])
+                    </label>
+                    <label class="m-field" style="align-self:end">
+                        <span class="label">Precios en el ticket</span>
+                        <span class="inline" style="min-height:44px">
+                            <input type="checkbox" name="show_prices_on_ticket" value="1" @checked($showPrices)>
+                            <span class="small muted">Mostrar precios en la comanda de cocina (por defecto ocultos)</span>
+                        </span>
+                        @includeWhen($cf, 'partials.field-error', ['field' => 'show_prices_on_ticket', 'id' => 'commands-show_prices_on_ticket-error'])
+                    </label>
+                </div>
+                <button class="btn btn-primary">Guardar configuración de comandas</button>
+            </form>
+        </details>
+    @endif
+
     <div class="spacer"></div>
 
     <div class="list more-panel">
@@ -862,7 +926,9 @@
                             <button
                                 type="button"
                                 class="btn btn-secondary"
-                                onclick="navigator.clipboard&&navigator.clipboard.writeText('{{ route('order.flow.dine_in.show', $table->token) }}')"
+                                data-copy-link
+                                data-link="{{ $table->smartLink ? route('smart.open', $table->smartLink->code) : route('order.flow.dine_in.show', $table->token) }}"
+                                onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.link)"
                             >
                                 Copiar link
                             </button>
@@ -1221,7 +1287,7 @@
 
         <div class="list-item">
             <div>
-                <strong>Mi plan</strong>
+                <a href="{{ route('restaurant.plan') }}"><strong>Mi plan</strong></a>
                 <div class="small muted">
                     @if($r && $r->plan)
                         {{ $r->plan->name }}
@@ -1254,6 +1320,14 @@
             <span>›</span>
         </div>
     </div>
+
+    <a class="list-item" href="{{ route('account.edit') }}" style="text-decoration:none;color:inherit">
+        <div>
+            <strong>Mi cuenta</strong>
+            <div class="small muted">Cambiar correo y contraseña.</div>
+        </div>
+        <span>></span>
+    </a>
 
     <div class="spacer"></div>
 

@@ -37,7 +37,7 @@
     <header class="menu-top">
         <div class="restaurant-brand">
             @if($restaurant->business?->logo_path)
-                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}">
+                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}" decoding="async">
             @else
                 <div class="brand-fallback">{{ strtoupper(substr($restaurant->business?->name ?? 'R',0,1)) }}</div>
             @endif
@@ -167,7 +167,7 @@
                             data-search="{{ strtolower($product->name.' '.$product->description.' '.$product->category?->name) }}">
                             <button class="product-main" type="button" data-open-delivery-product="{{ $product->id }}" aria-label="Ver detalles de {{ $product->name }}">
                                 <div class="product-photo image-frame">
-                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" loading="lazy">@endif
+                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" loading="lazy" decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($product->name,0,1)) }}</span>
                                 </div>
                                 <div class="product-copy">
@@ -356,10 +356,7 @@
 
 @push('scripts')
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-@php($menuUiJsV = @filemtime(public_path('js/menu-ui.js')) ?: '1')
-@php($deliveryJsV = @filemtime(public_path('js/delivery.js')) ?: '1')
-@php($paymentJsV = @filemtime(public_path('js/payment-methods.js')) ?: '1')
-<script src="{{ asset('js/payment-methods.js') }}?v={{ $paymentJsV }}" defer></script>
-<script src="{{ asset('js/menu-ui.js') }}?v={{ $menuUiJsV }}" defer></script>
-<script src="{{ asset('js/delivery.js') }}?v={{ $deliveryJsV }}" defer></script>
+<script src="@assetv('js/payment-methods.js')" defer></script>
+<script src="@assetv('js/menu-ui.js')" defer></script>
+<script src="@assetv('js/delivery.js')" defer></script>
 @endpush

@@ -9,7 +9,7 @@
     <header class="menu-top">
         <div class="restaurant-brand">
             @if($restaurant->business?->logo_path)
-                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurantName }}">
+                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurantName }}" decoding="async">
             @else
                 <div class="brand-fallback">{{ strtoupper(substr($restaurantName, 0, 1)) }}</div>
             @endif

@@ -15,6 +15,7 @@
     <div class="kpi"><div class="stat-label">Suscripciones activas</div><div class="stat-value">{{ $stats['active_subscriptions'] }}</div></div>
     <div class="kpi"><div class="stat-label">Ingresos del mes</div><div class="stat-value">${{ number_format((float) $stats['revenue'], 0, ',', '.') }}</div></div>
     <div class="kpi"><div class="stat-label">Pedidos hoy</div><div class="stat-value">{{ $stats['orders'] }}</div></div>
+    <div class="kpi"><div class="stat-label">Solicitudes pendientes</div><div class="stat-value">{{ $stats['plan_requests_pending'] ?? 0 }}</div></div>
 </div>
 
 <div class="spacer"></div>
@@ -30,7 +31,11 @@
     </a>
     <a class="quick-card" href="{{ route('admin.plans.index') }}">
         <strong>Planes</strong>
-        <span>Precios, descuentos, límites y bot de IA.</span>
+        <span>Precios, descuentos, l��mites y bot de IA.</span>
+    </a>
+    <a class="quick-card" href="{{ route('admin.plan_requests.index') }}">
+        <strong>Solicitudes de planes</strong>
+        <span>Revisa solicitudes, cuentas piloto y contacta por WhatsApp.</span>
     </a>
 </div>
 

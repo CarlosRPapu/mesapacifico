@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <meta name="theme-color" content="#07100f">
-@php($appCssV = @filemtime(public_path('css/app.css')) ?: '1')
-@php($pwaJsV = @filemtime(public_path('js/pwa.js')) ?: '1')
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ $appCssV }}">
+<link rel="stylesheet" href="@assetv('css/app.css')">
 <title>@yield('title','Restaurante') · {{ config('app.name') }}</title>
 @stack('head')
 </head>
@@ -41,11 +39,12 @@
   @if($navRole === 'cashier')
    <a class="nav-item {{ request()->routeIs('restaurant.closing*')?'active':'' }}" {{ request()->routeIs('restaurant.closing*')?'aria-current=page':'' }} href="{{ route('restaurant.closing') }}"><span class="nav-icon">▤</span><span>Cierre</span></a>
   @endif
+  <a class="nav-item {{ request()->routeIs('account.*')?'active':'' }}" {{ request()->routeIs('account.*')?'aria-current=page':'' }} href="{{ route('account.edit') }}"><span class="nav-icon">&#9679;</span><span>Cuenta</span></a>
   <form method="post" action="{{ route('lock') }}" class="nav-item">@csrf<button class="btn-ghost nav-lock" type="submit"><span class="nav-icon">⌁</span><span>Bloquear</span></button></form>
  @endif
 </nav>
 @endif
-<script src="{{ asset('js/pwa.js') }}?v={{ $pwaJsV }}" defer></script>
+<script src="@assetv('js/pwa.js')" defer></script>
 @include('partials.error-focus')
 @stack('scripts')
 </body>

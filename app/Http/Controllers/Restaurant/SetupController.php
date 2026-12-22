@@ -85,6 +85,39 @@ class SetupController extends Controller
         $r->update(['theme_palette'=>$data['theme_palette']]);
         return back()->with('ok','Apariencia del menú actualizada.');
     }
+    public function commandSettings(Request $request){
+        $r=$request->user()->business?->restaurant; abort_unless($r,404);
+
+        $data=$request->validate([
+            'order_flow_mode'=>['required','string',Rule::in(\App\Models\Restaurant::orderFlowModes())],
+            'command_output_mode'=>['required','string',Rule::in(\App\Models\Restaurant::commandOutputModes())],
+            'ticket_paper_width'=>['required','string',Rule::in(\App\Models\Restaurant::ticketPaperWidths())],
+            'show_prices_on_ticket'=>['nullable','boolean'],
+        ],[
+            'order_flow_mode.required'=>'Elige cómo quieres gestionar las comandas de mesa.',
+            'order_flow_mode.in'=>'El modo de comandas seleccionado no es válido.',
+            'command_output_mode.required'=>'Elige cómo se entregarán las comandas.',
+            'command_output_mode.in'=>'El modo de salida seleccionado no es válido.',
+            'ticket_paper_width.required'=>'Elige el ancho de papel del ticket.',
+            'ticket_paper_width.in'=>'El ancho de papel seleccionado no es válido.',
+            'show_prices_on_ticket.boolean'=>'El valor de mostrar precios no es válido.',
+        ],[
+            'order_flow_mode'=>'modo de comandas',
+            'command_output_mode'=>'modo de salida',
+            'ticket_paper_width'=>'ancho de papel',
+            'show_prices_on_ticket'=>'mostrar precios',
+        ]);
+
+        $r->update([
+            'order_flow_mode'=>$data['order_flow_mode'],
+            'command_output_mode'=>$data['command_output_mode'],
+            'ticket_paper_width'=>$data['ticket_paper_width'],
+            'show_prices_on_ticket'=>$request->boolean('show_prices_on_ticket'),
+        ]);
+
+        return back()->with('ok','Configuración de comandas actualizada.');
+    }
+
     public function staff(Request $request){
         $business=$request->user()->business; abort_unless($business,404);
         $data=$request->validate(['name'=>['required','string','max:120'],'email'=>['required','email','unique:users,email'],'role'=>['required','in:cashier,waiter,kitchen,delivery'],'password'=>['required','string','min:8'],'pin'=>['required','digits:4']],[
@@ -347,6 +380,10 @@ class SetupController extends Controller
         ],[
             'whatsapp_provider'=>'proveedor de WhatsApp','base_url'=>'URL base','instance'=>'instancia','api_key'=>'API key','payment_alias'=>'alias de pago','payment_cbu'=>'CBU/CVU','account_holder'=>'titular de la cuenta','bank_name'=>'banco','cash_start_time'=>'hora de inicio de efectivo','cash_end_time'=>'hora de fin de efectivo','timezone'=>'zona horaria',
         ]);
+
+        if ($data['whatsapp_provider'] === 'evolution' && ! $r->whatsappBotEnabled()) {
+            return back()->withErrors(['whatsapp_provider' => 'Tu plan actual no incluye el bot de WhatsApp con IA (Evolution API). Elige wa.me o actualiza tu plan.']);
+        }
 
         $config=is_array($r->whatsapp_config)?$r->whatsapp_config:[];
 

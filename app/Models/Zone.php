@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PublicMenuCache;
 use Illuminate\Database\Eloquent\Model;
 
 class Zone extends Model
@@ -21,6 +22,12 @@ class Zone extends Model
             'estimated_minutes' => 'integer',
             'active' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(fn (Zone $zone) => PublicMenuCache::forget((int) $zone->restaurant_id));
+        static::deleted(fn (Zone $zone) => PublicMenuCache::forget((int) $zone->restaurant_id));
     }
 
     public function restaurant()
