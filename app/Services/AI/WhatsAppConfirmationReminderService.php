@@ -72,6 +72,8 @@ class WhatsAppConfirmationReminderService
             ]);
         }
 
+        $backgroundLaunched = $this->launchBackgroundProcessor($reminder);
+
         try {
             SendWhatsAppConfirmationReminder::dispatch((int) $reminder->id)->delay($reminder->remind_at);
         } catch (\Throwable $e) {
@@ -82,7 +84,133 @@ class WhatsAppConfirmationReminderService
             ]);
         }
 
+        if (! $backgroundLaunched) {
+            $this->scheduleAfterResponseProcessing($reminder);
+        }
+
         return $reminder;
+    }
+
+    /** @var array<int, resource> */
+    private array $backgroundProcesses = [];
+
+    private function launchBackgroundProcessor(WhatsAppConfirmationReminder $reminder): bool
+    {
+        if (app()->runningUnitTests()
+            || ! function_exists('proc_open')
+            || ! (bool) config('services.whatsapp.reminder_background', true)) {
+            return false;
+        }
+
+        $php = $this->phpBinary();
+        $artisan = base_path('artisan');
+
+        if ($php === '' || ! is_file($artisan)) {
+            return false;
+        }
+
+        $nullDevice = DIRECTORY_SEPARATOR === '\\' ? 'NUL' : '/dev/null';
+        $logPath = storage_path('logs/whatsapp-reminders-background.log');
+        $descriptors = [
+            0 => ['file', $nullDevice, 'r'],
+            1 => ['file', $logPath, 'a'],
+            2 => ['file', $logPath, 'a'],
+        ];
+
+        $command = [
+            $php,
+            $artisan,
+            'whatsapp:send-confirmation-reminders',
+            '--reminder='.(int) $reminder->id,
+            '--wait',
+        ];
+
+        try {
+            $process = @proc_open($command, $descriptors, $pipes, base_path(), null, ['bypass_shell' => true]);
+
+            if (! is_resource($process)) {
+                return false;
+            }
+
+            $this->backgroundProcesses[] = $process;
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp: no se pudo lanzar el proceso del recordatorio de confirmación.', [
+                'reminder_id' => $reminder->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function scheduleAfterResponseProcessing(WhatsAppConfirmationReminder $reminder): void
+    {
+        if (app()->runningUnitTests()) {
+            return;
+        }
+
+        $reminderId = (int) $reminder->id;
+        $remindAtMs = $reminder->remind_at?->getTimestampMs() ?? now()->getTimestampMs();
+
+        app()->terminating(function () use ($reminderId, $remindAtMs): void {
+            @set_time_limit(120);
+            @ignore_user_abort(true);
+
+            if (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            } elseif (function_exists('litespeed_finish_request')) {
+                @litespeed_finish_request();
+            }
+
+            $targetMs = min($remindAtMs, now()->addSeconds(120)->getTimestampMs());
+
+            while (($remainingMs = $targetMs - now()->getTimestampMs()) > 0) {
+                usleep((int) min($remainingMs, 1000) * 1000);
+            }
+
+            $this->processReminder($reminderId);
+        });
+    }
+
+    private function phpBinary(): string
+    {
+        $configured = trim((string) config('services.whatsapp.reminder_php_binary', ''));
+
+        if ($configured !== '' && is_file($configured)) {
+            return $configured;
+        }
+
+        $binary = PHP_BINARY;
+        $basename = strtolower(basename($binary));
+
+        if ($binary !== '' && is_file($binary)) {
+            if (in_array(PHP_SAPI, ['cli', 'cli-server'], true)) {
+                return $binary;
+            }
+
+            if (str_contains($basename, 'php')
+                && ! str_contains($basename, 'fpm')
+                && ! str_contains($basename, 'cgi')) {
+                return $binary;
+            }
+        }
+
+        $candidates = [
+            PHP_BINDIR.DIRECTORY_SEPARATOR.'php',
+            PHP_BINDIR.DIRECTORY_SEPARATOR.'php'.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION,
+            '/usr/local/bin/php',
+            '/usr/bin/php',
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_executable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return 'php';
     }
 
     public function cancel(int|Restaurant $restaurant, string $recipient): void

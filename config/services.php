@@ -8,6 +8,8 @@ return [
         'default_country_code' => env('WHATSAPP_DEFAULT_COUNTRY_CODE', ''),
         'fallback' => env('WHATSAPP_FALLBACK'),
         'timeout' => env('WHATSAPP_TIMEOUT', 10),
+        'reminder_background' => env('WHATSAPP_REMINDER_BACKGROUND', true),
+        'reminder_php_binary' => env('WHATSAPP_REMINDER_PHP_BINARY'),
 
         // Secreto opcional para firmar los webhooks entrantes (HMAC SHA-256).
         // Si estÃ¡ vacÃ­o no se exige firma (compatibilidad); en producciÃ³n debe

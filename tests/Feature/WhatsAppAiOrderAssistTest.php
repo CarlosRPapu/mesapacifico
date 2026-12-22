@@ -1099,4 +1099,30 @@ class WhatsAppAiOrderAssistTest extends TestCase
 
         $this->assertSame($before, $this->outgoingTexts()->count());
     }
+
+    public function test_specific_reminder_option_sends_only_the_requested_reminder(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload(
+            'Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
+            'reminder-specific-1',
+        ))->assertOk();
+
+        $reminder = WhatsAppConfirmationReminder::query()->firstOrFail();
+
+        $this->travel(31)->seconds();
+        $before = $this->outgoingTexts()->count();
+
+        $this->artisan('whatsapp:send-confirmation-reminders', [
+            '--reminder' => $reminder->id,
+        ])->assertSuccessful();
+
+        $this->assertSame($before + 1, $this->outgoingTexts()->count());
+        $this->assertSame('sent', $reminder->refresh()->status);
+    }
 }
