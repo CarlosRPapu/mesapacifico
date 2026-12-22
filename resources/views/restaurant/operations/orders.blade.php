@@ -295,6 +295,31 @@
         </div>
     </div>
 
+    @php($humanRequests = $humanRequests ?? collect())
+    @if($humanRequests->isNotEmpty())
+        <div class="orders-alert" role="alert" aria-live="polite">
+            <div class="alert-copy">
+                <div class="eyebrow">Solicitud de atención humana</div>
+                <strong>{{ $humanRequests->count() === 1 ? '1 cliente solicita atención humana' : $humanRequests->count().' clientes solicitan atención humana' }}</strong>
+                @foreach($humanRequests as $humanRequest)
+                    @php($requestMeta = is_array($humanRequest->meta) ? $humanRequest->meta : [])
+                    <span class="small muted">
+                        {{ $humanRequest->created_at?->format('g:i a') }}
+                        @if(! empty($requestMeta['customer_phone']))
+                            · {{ $requestMeta['customer_phone'] }}
+                        @endif
+                        @if(! empty($requestMeta['message']))
+                            · “{{ \Illuminate\Support\Str::limit((string) $requestMeta['message'], 160) }}”
+                        @elseif(! empty($requestMeta['reason']))
+                            · {{ \Illuminate\Support\Str::limit((string) $requestMeta['reason'], 160) }}
+                        @endif
+                    </span>
+                @endforeach
+                <span class="small muted">El cliente pidió hablar con una persona. Atiéndelo por WhatsApp y luego continúa el pedido.</span>
+            </div>
+        </div>
+    @endif
+
     {{-- Aviso compacto: pedidos que requieren revisión/validación --}}
     @if(($bucketCounts['review'] ?? 0) > 0)
         <div class="orders-alert" role="status" aria-live="polite">

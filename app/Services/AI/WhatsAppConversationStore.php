@@ -216,6 +216,7 @@ class WhatsAppConversationStore
             'needs_review' => false,
             'needs_human' => false,
             'review_reason' => null,
+            'review_customer_message' => null,
             'pending_clarification' => null,
             'clarification_attempts' => 0,
             'pending_item_confirmation' => null,

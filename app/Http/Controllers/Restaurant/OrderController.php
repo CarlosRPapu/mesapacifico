@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Restaurant;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\TenantEvent;
 use App\Models\Zone;
 use App\Services\OrderInventoryService;
 use App\Services\OrderPricingService;
@@ -108,9 +109,18 @@ class OrderController extends Controller
             ->whereIn('status',$activeStatuses)
             ->max('updated_at') ?? '');
 
+        $humanRequests = TenantEvent::query()
+            ->where('restaurant_id', $restaurant->id)
+            ->where('type', 'whatsapp_human_request')
+            ->where('created_at', '>=', now()->subDay())
+            ->latest('id')
+            ->limit(5)
+            ->get();
+
         return view('restaurant.operations.orders',[
             'restaurant'=>$restaurant,
             'orders'=>$orders,
+            'humanRequests'=>$humanRequests,
             'daySummaries'=>$daySummaries,
             'todaySummary'=>$this->todaySummary($restaurant),
             'pending'=>$pending,

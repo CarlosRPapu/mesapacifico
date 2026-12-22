@@ -6,6 +6,7 @@ use App\Models\Combo;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Restaurant;
+use App\Models\TenantEvent;
 use App\Models\Zone;
 use App\Services\Geocoding\NominatimGeocoder;
 use App\Services\OrderCreationService;
@@ -382,7 +383,7 @@ class WhatsAppConversationManager
             $earlyHandoffReason = $this->handoffReason($normalized);
 
             if ($earlyHandoffReason !== null) {
-                $earlyHandoff = $this->applyHandoff($restaurant, $draft, $earlyHandoffReason);
+                $earlyHandoff = $this->applyHandoff($restaurant, $draft, $earlyHandoffReason, $text);
 
                 if ($earlyHandoff !== null) {
                     $availabilityText = $earlyHandoff."\n".$availabilityText;
@@ -469,7 +470,7 @@ class WhatsAppConversationManager
         $handoffReason = $this->handoffReason($normalized);
 
         if ($handoffReason !== null && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
-            $handoffNotice = $this->applyHandoff($restaurant, $draft, $handoffReason);
+            $handoffNotice = $this->applyHandoff($restaurant, $draft, $handoffReason, $text);
         }
 
         // Un nombre de plato suelto después de elegir el primero no se agrega
@@ -506,7 +507,7 @@ class WhatsAppConversationManager
             && ! $this->hasItemEditIntent($normalized)
             && ($draft['last_order'] === null || ! $this->hasOrderIntent($normalized))
         ) {
-            $orderLines = $this->multilineOrderLines($parsedText);
+            $orderLines = $this->multilineOrderLines($parsedText, $products, $combos);
             $multilineEntries = $orderLines === []
                 ? []
                 : $this->multilineOrderEntries($orderLines, $products, $combos, $pendingFieldBeforeMessage, $draft);
@@ -604,7 +605,7 @@ class WhatsAppConversationManager
 
                         if ($attempts >= 2) {
                             // El cliente insiste sin aclarar: se pasa al encargado.
-                            $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.');
+                            $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.', $text);
                             $draft['pending_clarification'] = null;
                             $draft['clarification_attempts'] = 0;
 
@@ -645,7 +646,7 @@ class WhatsAppConversationManager
 
                     if ($attempts >= 2) {
                         // El cliente insiste sin aclarar: se pasa al encargado.
-                        $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.');
+                        $escalated = $this->applyHandoff($restaurant, $draft, 'No se logró aclarar el plato solicitado.', $text);
                         $draft['pending_clarification'] = null;
                         $draft['clarification_attempts'] = 0;
 
@@ -3512,10 +3513,11 @@ class WhatsAppConversationManager
     }
 
     /**
-     * Marca el pedido en revisión, deja una nota con el motivo y avisa al
-     * encargado (si está configurado), sin bloquear el flujo.
+     * Marca el pedido en revisión, deja una nota con el motivo, registra la
+     * solicitud en la sección de pedidos y avisa por WhatsApp al restaurante y
+     * a los números encargados (los mismos que validan pagos).
      */
-    private function applyHandoff(Restaurant $restaurant, array &$draft, string $reason): ?string
+    private function applyHandoff(Restaurant $restaurant, array &$draft, string $reason, ?string $customerMessage = null): ?string
     {
         $reason = trim($reason);
 
@@ -3523,27 +3525,34 @@ class WhatsAppConversationManager
             return null;
         }
 
+        $customerMessage = trim((string) ($customerMessage ?? ''));
         $alreadyFlagged = ! empty($draft['needs_review']);
 
         $draft['needs_review'] = true;
         $draft['needs_human'] = true;
         $draft['review_reason'] = $reason;
+        $draft['review_customer_message'] = $customerMessage !== '' ? Str::limit($customerMessage, 300, '') : null;
 
         if (($draft['status'] ?? null) !== 'completed') {
             $draft['status'] = 'review';
         }
 
         $currentNotes = trim((string) ($draft['notes'] ?? ''));
+        $note = 'Revisión: '.$reason;
+
+        if ($customerMessage !== '') {
+            $note .= ' | Mensaje cliente: '.$customerMessage;
+        }
 
         if (! str_contains(Str::lower($currentNotes), Str::lower($reason))) {
-            $note = 'Revisión: '.$reason;
             $draft['notes'] = Str::limit($currentNotes === '' ? $note : $currentNotes.'. '.$note, 400, '');
         }
 
         $notified = false;
 
         if (! $alreadyFlagged) {
-            $notified = $this->notifyManager($restaurant, $draft, $reason);
+            $this->recordHumanRequestEvent($restaurant, $draft, $reason, $customerMessage);
+            $notified = $this->notifyManager($restaurant, $draft, $reason, $customerMessage);
         }
 
         if ($notified) {
@@ -3559,34 +3568,89 @@ class WhatsAppConversationManager
         return 'Dejo tu caso en revisión en el restaurante.';
     }
 
-    private function notifyManager(Restaurant $restaurant, array $draft, string $reason): bool
+    private function recordHumanRequestEvent(Restaurant $restaurant, array $draft, string $reason, string $customerMessage): void
     {
         try {
-            $phone = $this->managerPhone($restaurant);
+            $restaurant->loadMissing('business');
+            $business = $restaurant->business;
 
-            if ($phone === null) {
-                Log::warning('WhatsApp: no hay teléfono de encargado configurado para la alerta.', [
+            if ($business === null) {
+                return;
+            }
+
+            $customer = $this->displayPhone($draft);
+            $description = 'Solicitud de atención humana por WhatsApp'
+                .($customer !== '' ? ' de '.$customer : '')
+                .': '.$reason;
+
+            TenantEvent::record($business, 'whatsapp_human_request', Str::limit($description, 500, ''), [
+                'restaurant_id' => $restaurant->id,
+                'customer_phone' => $customer,
+                'reason' => $reason,
+                'message' => $customerMessage,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp: no se pudo registrar la solicitud de atención humana en pedidos.', [
+                'restaurant_id' => $restaurant->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function notifyManager(Restaurant $restaurant, array $draft, string $reason, string $customerMessage = ''): bool
+    {
+        try {
+            $recipients = $this->handoffNotificationRecipients($restaurant);
+
+            if ($recipients === []) {
+                Log::warning('WhatsApp: no hay teléfonos del restaurante o encargados configurados para la alerta.', [
                     'restaurant_id' => $restaurant->id,
                 ]);
 
                 return false;
             }
 
-            $text = 'Aviso: un cliente necesita atención en el chat. Motivo: '.$reason;
             $customer = $this->displayPhone($draft);
+            $lines = [
+                '🚨 *Aviso:* un cliente solicita atención humana.',
+                'Motivo: '.$reason,
+            ];
 
-            if ($customer !== '') {
-                $text .= '. Contacto del cliente: '.$customer;
+            if ($customerMessage !== '') {
+                $lines[] = 'Mensaje: '.$customerMessage;
             }
 
-            $result = app(WhatsAppNotificationService::class)->send($restaurant, $phone, $text, [
-                'event' => 'manager_alert',
-                'restaurant_id' => $restaurant->id,
-                'channel' => 'whatsapp',
-                'source' => 'whatsapp_ai_review',
-            ]);
+            if ($customer !== '') {
+                $lines[] = 'Contacto del cliente: '.$customer;
+            }
 
-            return (bool) ($result['success'] ?? false) && empty($result['requires_manual_action']);
+            $lines[] = 'Ver solicitud en Pedidos: '.url('/app/operacion/pedidos');
+
+            $text = implode("\n", $lines);
+            $anySent = false;
+
+            foreach ($recipients as $phone) {
+                try {
+                    $result = app(WhatsAppNotificationService::class)->send($restaurant, $phone, $text, [
+                        'event' => 'manager_alert',
+                        'restaurant_id' => $restaurant->id,
+                        'channel' => 'whatsapp',
+                        'source' => 'whatsapp_ai_review',
+                    ]);
+
+                    if ((bool) ($result['success'] ?? false) && empty($result['requires_manual_action'])) {
+                        $anySent = true;
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('WhatsApp: no se pudo avisar a un encargado del restaurante.', [
+                        'restaurant_id' => $restaurant->id,
+                        'phone' => $phone,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            return $anySent;
         } catch (\Throwable $e) {
             Log::warning('WhatsApp: no se pudo avisar al encargado.', [
                 'restaurant_id' => $restaurant->id,
@@ -3595,6 +3659,53 @@ class WhatsAppConversationManager
 
             return false;
         }
+    }
+
+    /**
+     * Destinos de la alerta: teléfonos del restaurante, encargado configurado
+     * y números activos que validan pagos.
+     *
+     * @return array<int, string>
+     */
+    private function handoffNotificationRecipients(Restaurant $restaurant): array
+    {
+        $config = is_array($restaurant->whatsapp_config) ? $restaurant->whatsapp_config : [];
+        $candidates = [];
+
+        foreach (['manager_phone', 'owner_phone', 'admin_phone', 'notification_phone'] as $key) {
+            $candidates[] = $config[$key] ?? null;
+        }
+
+        $candidates[] = config('services.whatsapp.manager_phone');
+        $candidates[] = $restaurant->phone ?? null;
+
+        try {
+            foreach ($restaurant->paymentValidators()->where('active', true)->pluck('phone') as $phone) {
+                $candidates[] = $phone;
+            }
+        } catch (\Throwable $e) {
+            // La tabla puede no existir en instalaciones muy antiguas.
+        }
+
+        $recipients = [];
+
+        foreach ($candidates as $candidate) {
+            $value = trim((string) ($candidate ?? ''));
+
+            if ($value === '') {
+                continue;
+            }
+
+            $digits = preg_replace('/\D+/', '', $value) ?? '';
+
+            if ($digits === '') {
+                continue;
+            }
+
+            $recipients[$digits] = $value;
+        }
+
+        return array_values($recipients);
     }
 
     private function restaurantContactPhone(Restaurant $restaurant): ?string
@@ -6888,27 +6999,133 @@ class WhatsAppConversationManager
     }
 
     /**
-     * Devuelve las líneas no vacías cuando el cliente escribió un pedido en
-     * varias líneas (por ejemplo "1 pargo\n1 limonada").
+     * Devuelve los segmentos de pedido cuando el cliente escribió varios ítems
+     * en líneas separadas o en una misma línea ("una limonada y un pargo",
+     * "1 limonada, 1 pargo", "1 limonada + 1 pargo").
      *
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
      * @return array<int, string>
      */
-    private function multilineOrderLines(string $text): array
+    private function multilineOrderLines(string $text, array $products = [], array $combos = []): array
     {
         $rawLines = preg_split('/\r\n|\r|\n/u', trim($text)) ?: [];
-        $lines = [];
+        $segments = [];
 
         foreach ($rawLines as $line) {
             $line = trim((string) $line);
             $line = preg_replace('/^[\-\*\x{2022}]+\s*/u', '', $line) ?? $line;
             $line = trim($line);
 
-            if ($line !== '') {
-                $lines[] = $line;
+            if ($line === '') {
+                continue;
+            }
+
+            foreach ($this->splitOrderLineSegments($line, $products, $combos) as $segment) {
+                $segment = trim($segment);
+
+                if ($segment !== '') {
+                    $segments[] = $segment;
+                }
             }
         }
 
-        return count($lines) >= 2 ? $lines : [];
+        return count($segments) >= 2 ? $segments : [];
+    }
+
+    /**
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
+     * @return array<int, string>
+     */
+    private function splitOrderLineSegments(string $line, array $products, array $combos): array
+    {
+        $parts = preg_split('/\s*[,;+|]\s*/u', $line) ?: [$line];
+        $segments = [];
+
+        foreach ($parts as $part) {
+            $part = trim($part);
+
+            if ($part === '') {
+                continue;
+            }
+
+            foreach ($this->splitOrderPartByConnector($part, $products, $combos) as $segment) {
+                if (trim($segment) !== '') {
+                    $segments[] = trim($segment);
+                }
+            }
+        }
+
+        return $segments;
+    }
+
+    /**
+     * Divide "una limonada y un pargo" sin romper acompañamientos como
+     * "pargo frito con patacones y arroz".
+     *
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
+     * @return array<int, string>
+     */
+    private function splitOrderPartByConnector(string $part, array $products, array $combos): array
+    {
+        if (preg_match_all('/\s+(?:y|e)\s+/iu', $part, $matches, PREG_OFFSET_CAPTURE) === 0) {
+            return [$part];
+        }
+
+        $segments = [];
+        $start = 0;
+
+        foreach ($matches[0] as $match) {
+            $connector = (string) $match[0];
+            $offset = (int) $match[1];
+            $left = trim(substr($part, $start, $offset - $start));
+            $right = trim(substr($part, $offset + strlen($connector)));
+
+            if ($left !== '' && $right !== '' && $this->orderSegmentStartsNewItem($right, $products, $combos)) {
+                $segments[] = $left;
+                $start = $offset + strlen($connector);
+            }
+        }
+
+        $segments[] = trim(substr($part, $start));
+
+        return $segments;
+    }
+
+    /**
+     * @param  array<int, Product>  $products
+     * @param  array<int, Combo>  $combos
+     */
+    private function orderSegmentStartsNewItem(string $segment, array $products, array $combos): bool
+    {
+        $normalized = $this->normalize($segment);
+
+        if ($normalized === '') {
+            return false;
+        }
+
+        $firstWord = strtok($normalized, ' ');
+        $firstWord = is_string($firstWord) ? $firstWord : '';
+        $singular = str_ends_with($firstWord, 's') ? substr($firstWord, 0, -1) : $firstWord;
+
+        if ($firstWord !== ''
+            && (in_array($firstWord, self::GENERIC_SIDE_WORDS, true) || in_array($singular, self::GENERIC_SIDE_WORDS, true))) {
+            return false;
+        }
+
+        if ($this->lineLooksLikeOrderItem($normalized)
+            || $this->hasOrderIntent($normalized)
+            || $this->hasAdditiveItemKeyword($normalized)) {
+            return true;
+        }
+
+        if ($this->productClarification($normalized, $products) !== []) {
+            return true;
+        }
+
+        return $this->lineMentionsMenuItem($normalized, $products, $combos);
     }
 
     /**

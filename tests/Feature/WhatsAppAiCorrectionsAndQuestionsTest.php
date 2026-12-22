@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Business;
 use App\Models\Order;
+use App\Models\PaymentValidator;
 use App\Models\Product;
 use App\Models\Restaurant;
 use App\Models\Subscription;
+use App\Models\User;
 use App\Models\Zone;
 use App\Services\AI\WhatsAppConversationStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1027,7 +1029,7 @@ class WhatsAppAiCorrectionsAndQuestionsTest extends TestCase
         $this->assertStringContainsString('zona', $reply);
     }
 
-    public function test_human_escalation_sets_needs_human_and_gives_direct_contact_without_manager_phone(): void
+    public function test_human_escalation_sets_needs_human_and_notifies_restaurant_without_manager_phone(): void
     {
         $this->fakeFallback();
 
@@ -1040,11 +1042,154 @@ class WhatsAppAiCorrectionsAndQuestionsTest extends TestCase
 
         $this->assertTrue((bool) ($draft['needs_human'] ?? false));
         $this->assertTrue((bool) $draft['needs_review']);
+        $this->assertStringContainsString('Quiero hablar con el encargado', (string) $draft['review_customer_message']);
 
-        $reply = (string) $this->outgoingTexts()->last();
+        $alertsToRestaurant = collect(Http::recorded())
+            ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendText/')
+                && str_ends_with((string) ($pair[0]['number'] ?? ''), '5491199999999'))
+            ->map(fn (array $pair): string => (string) ($pair[0]['text'] ?? ''));
 
-        $this->assertStringContainsString('+5491199999999', $reply);
-        $this->assertStringNotContainsString('aviso al encargado', strtolower($reply));
+        $this->assertTrue($alertsToRestaurant->contains(fn (string $text): bool => str_contains($text, 'Aviso')));
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('revisión', $reply);
+        $this->assertStringContainsString('encargado', $reply);
+    }
+
+    public function test_human_request_notifies_payment_validators_and_appears_in_orders_panel(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $restaurant->update([
+            'whatsapp_config' => array_merge((array) $restaurant->whatsapp_config, [
+                'manager_phone' => '573009998877',
+            ]),
+        ]);
+
+        PaymentValidator::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Ana',
+            'phone' => '573001112233',
+            'active' => true,
+        ]);
+        PaymentValidator::query()->create([
+            'restaurant_id' => $restaurant->id,
+            'name' => 'Inactivo',
+            'phone' => '573004445566',
+            'active' => false,
+        ]);
+
+        $this->product($restaurant, 'Pargo frito', 32000);
+
+        $this->send('Quiero hablar con el encargado', 'human-panel-1');
+
+        $sentNumbers = collect(Http::recorded())
+            ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendText/'))
+            ->map(fn (array $pair): string => (string) ($pair[0]['number'] ?? ''));
+
+        $this->assertTrue($sentNumbers->contains('573009998877'));
+        $this->assertTrue($sentNumbers->contains('573001112233'));
+        $this->assertTrue($sentNumbers->contains('+5491199999999'));
+        $this->assertFalse($sentNumbers->contains('573004445566'));
+
+        $alert = collect(Http::recorded())
+            ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendText/'))
+            ->map(fn (array $pair): string => (string) ($pair[0]['text'] ?? ''))
+            ->first(fn (string $text): bool => str_contains($text, 'Aviso'));
+
+        $this->assertNotNull($alert);
+        $this->assertStringContainsString('Quiero hablar con el encargado', $alert);
+
+        $owner = User::query()->create([
+            'business_id' => $restaurant->business_id,
+            'name' => 'Owner',
+            'email' => 'owner-'.uniqid().'@example.com',
+            'password' => 'secret-password',
+            'pin_hash' => bcrypt('0000'),
+            'role' => User::ROLE_OWNER,
+            'active' => true,
+        ]);
+
+        $this->actingAs($owner)
+            ->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
+            ->get(route('restaurant.operations.orders'))
+            ->assertOk()
+            ->assertSee('Solicitud de atención humana')
+            ->assertSee('Quiero hablar con el encargado');
+    }
+
+    public function test_inline_order_with_connector_adds_clear_item_and_asks_only_ambiguous_one(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000, 1);
+        $this->product($restaurant, 'Pargo a la plancha', 34000, 2);
+        $this->product($restaurant, 'Limonada natural', 6000, 3);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('una limonada y un pargo', 'inline-1');
+
+        $draft = $this->draft($restaurant);
+        $names = array_column($draft['items'], 'name');
+
+        $this->assertContains('Limonada natural', $names);
+        $this->assertNotContains('Pargo frito', $names);
+        $this->assertNotContains('Pargo a la plancha', $names);
+        $this->assertNotNull($draft['pending_clarification']);
+        $this->assertEqualsCanonicalizing(
+            ['Pargo frito', 'Pargo a la plancha'],
+            array_column($draft['pending_clarification'], 'name'),
+        );
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('pargo frito', $reply);
+        $this->assertStringContainsString('pargo a la plancha', $reply);
+        $this->assertStringNotContainsString('limonada', $reply);
+
+        $this->send('el frito', 'inline-2');
+
+        $draft = $this->draft($restaurant);
+        $names = array_column($draft['items'], 'name');
+
+        $this->assertContains('Pargo frito', $names);
+        $this->assertContains('Limonada natural', $names);
+        $this->assertCount(2, $draft['items']);
+    }
+
+    public function test_order_separated_by_enter_or_inline_connector_recognizes_both_items(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000, 1);
+        $this->product($restaurant, 'Limonada natural', 6000, 2);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send("una limonada\nun pargo frito", 'enter-order-1');
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(2, $draft['items']);
+        $this->assertEqualsCanonicalizing(
+            ['Pargo frito', 'Limonada natural'],
+            array_column($draft['items'], 'name'),
+        );
+
+        app(WhatsAppConversationStore::class)->forget($restaurant->id, self::PHONE);
+
+        $this->send('1 limonada, 1 pargo frito', 'comma-order-1');
+
+        $draft2 = $this->draft($restaurant);
+
+        $this->assertCount(2, $draft2['items']);
+        $this->assertEqualsCanonicalizing(
+            ['Pargo frito', 'Limonada natural'],
+            array_column($draft2['items'], 'name'),
+        );
     }
 
     public function test_ai_human_contact_promise_without_backend_is_replaced_by_direct_contact(): void
