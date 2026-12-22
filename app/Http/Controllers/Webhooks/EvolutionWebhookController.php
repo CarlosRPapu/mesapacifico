@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Services\AI\WhatsAppAiResponder;
+use App\Services\AI\WhatsAppConfirmationReminderService;
 use App\Services\AI\WhatsAppConversationManager;
 use App\Services\AI\WhatsAppConversationStore;
 use App\Services\WhatsApp\Incoming\EvolutionApiAdapter;
@@ -25,6 +26,7 @@ class EvolutionWebhookController
         WhatsAppConversationManager $conversations,
         WhatsAppConversationStore $store,
         WhatsAppNotificationService $whatsapp,
+        WhatsAppConfirmationReminderService $reminders,
     ): JsonResponse {
         // El webhook puede entrar desde Docker (host.docker.internal). Todos los
         // enlaces que se envían al cliente deben usar la URL pública (APP_URL).
@@ -165,6 +167,7 @@ class EvolutionWebhookController
             $humanTakeoverUntil = null;
 
             foreach ($takeoverRecipients as $takeoverRecipient) {
+                $reminders->cancel($restaurant->id, $takeoverRecipient);
                 $until = $store->markHumanTakeover($restaurant->id, $takeoverRecipient);
                 $humanTakeoverUntil ??= $until;
             }
@@ -195,6 +198,10 @@ class EvolutionWebhookController
                 'payment_synced' => $paymentSynced,
             ]);
         }
+
+        // Cualquier respuesta del cliente cancela el recordatorio pendiente;
+        // si el nuevo turno vuelve a mostrar el resumen, se programa uno nuevo.
+        $reminders->cancel($restaurant->id, $recipient);
 
         if ($store->inHumanTakeover($restaurant->id, $recipient)) {
             Log::info('Evolution webhook: asistente pausado por intervención humana', [
@@ -267,6 +274,16 @@ class EvolutionWebhookController
                 'message_id' => $send['message_id'] ?? null,
                 'to' => $recipient,
             ]);
+
+            $reminder = $reminders->scheduleIfAwaitingConfirmation($restaurant, $recipient);
+
+            if ($reminder !== null) {
+                Log::info('Evolution webhook: recordatorio de confirmación programado', [
+                    'restaurant_id' => $restaurant->id,
+                    'recipient' => $recipient,
+                    'remind_at' => $reminder->remind_at?->toIso8601String(),
+                ]);
+            }
         } else {
             Log::error('Evolution webhook: falló el envío por WhatsApp', [
                 'restaurant_id' => $restaurant->id,

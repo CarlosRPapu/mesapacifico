@@ -4558,9 +4558,10 @@ class WhatsAppConversationManager
         }
 
         $blocks = [];
-        $blocks[] = '*RESUMEN DE TU PEDIDO*';
+        $blocks[] = '*📋 RESUMEN DE TU PEDIDO*';
+        $blocks[] = '────────────';
 
-        $productLines = ['*Productos:*'];
+        $productLines = ['*🛒 Productos:*'];
 
         foreach ($draft['items'] as $item) {
             $productLines[] = '• '.$item['quantity'].' x '.$item['name'].' — '.$this->formatMoney((float) $item['subtotal']);
@@ -4568,7 +4569,7 @@ class WhatsAppConversationManager
 
         $blocks[] = implode("\n", $productLines);
 
-        $totalLines = ['*Totales:*'];
+        $totalLines = ['*💰 Totales:*'];
         $totalLines[] = 'Subtotal: '.$this->formatMoney((float) $draft['subtotal']);
 
         if ((float) ($draft['discount_total'] ?? 0) > 0) {
@@ -4589,31 +4590,31 @@ class WhatsAppConversationManager
             $blocks[] = '*Sugerencia:* '.$promotionHint;
         }
 
-        $deliveryLines = ['*Datos de entrega:*'];
-        $deliveryLines[] = 'Modalidad: domicilio';
+        $deliveryLines = ['*🛵 Datos de entrega:*'];
+        $deliveryLines[] = '• Modalidad: domicilio';
 
         if (trim((string) $draft['customer_name']) !== '') {
-            $deliveryLines[] = 'Cliente: '.$draft['customer_name'];
+            $deliveryLines[] = '• Cliente: '.$draft['customer_name'];
         }
 
         if (trim((string) $draft['customer_address']) !== '') {
-            $deliveryLines[] = 'Dirección/Referencia: '.$draft['customer_address'];
+            $deliveryLines[] = '• Dirección/Referencia: '.$draft['customer_address'];
         }
 
         $displayPhone = $this->displayPhone($draft);
 
         if ($displayPhone !== '') {
-            $deliveryLines[] = 'Teléfono: '.$displayPhone;
+            $deliveryLines[] = '• Teléfono: '.$displayPhone;
         }
 
         $zoneName = $this->zoneName($draft['zone_id']);
 
         if ($zoneName !== null) {
-            $deliveryLines[] = 'Zona/Envío: '.$zoneName;
+            $deliveryLines[] = '• Zona/Envío: '.$zoneName;
         }
 
         if ($this->hasDeliveryCoordinates($draft)) {
-            $deliveryLines[] = 'Ubicación: confirmada en el mapa';
+            $deliveryLines[] = '• Ubicación: confirmada en el mapa';
         }
 
         $blocks[] = implode("\n", $deliveryLines);
@@ -4628,7 +4629,7 @@ class WhatsAppConversationManager
 
         if ($methodKey !== '') {
             $methodLabel = $this->paymentHeaderLabel($methodKey);
-            $paymentLines = ['*Pago por '.$methodLabel.':*'];
+            $paymentLines = ['*💳 Pago por '.$methodLabel.':*'];
 
             if ($methodKey === 'efectivo') {
                 $cash = trim((string) ($draft['cash_change'] ?? ''));
@@ -4700,7 +4701,7 @@ class WhatsAppConversationManager
                     ? 'Recibimos el comprobante. El pedido queda registrado y a la espera de validación del pago.'
                     : 'Cuando envíes el comprobante por aquí, validamos tu pago.';
             } elseif (! empty($draft['confirmation_required']) && ! $confirmationGiven) {
-                $lines[] = '¿Confirmamos el pedido? Responde *Sí* para enviarlo o indícame si quieres cambiar algo.';
+                $lines[] = "📝 *¿Confirmamos el pedido?*\nAún no lo hemos enviado.\nResponde *Sí* para confirmarlo o indícame si quieres cambiar algo.";
             } else {
                 $lines[] = 'Ya tengo todos los datos del pedido. Queda registrado y a la espera de validación del restaurante.';
             }
@@ -4824,14 +4825,14 @@ class WhatsAppConversationManager
     private function zoneSelectionLines(array $zones, bool $askAddress = false): array
     {
         $zones = array_values($zones);
-        $lines = ['*Zona de envío:*'];
+        $lines = ['📍 *Zona de envío:*'];
 
         foreach ($zones as $index => $zone) {
             $lines[] = ($index + 1).'. '.$zone->name.' — '.$this->formatMoney((float) $zone->delivery_fee);
         }
 
         $lines[] = '';
-        $lines[] = 'Por favor elija una zona escribiendo el número o el nombre.';
+        $lines[] = '👉 Por favor elija una zona escribiendo el número o el nombre.';
 
         if ($askAddress) {
             $lines[] = 'Luego escriba su dirección o referencia.';
@@ -4923,17 +4924,17 @@ class WhatsAppConversationManager
     private function customerQuestion(?string $field, array $zones, array $paymentMethods): ?string
     {
         return match ($field) {
-            'items' => '¿Qué platos y cantidades quieres pedir del menú?',
-            'delivery_unavailable' => 'El servicio a domicilio no está disponible en este momento. No puedo tomar tu pedido ahora; intenta nuevamente más tarde.',
+            'items' => '🍽️ ¿Qué platos y cantidades quieres pedir del menú?',
+            'delivery_unavailable' => '⚠️ El servicio a domicilio no está disponible en este momento. No puedo tomar tu pedido ahora; intenta nuevamente más tarde.',
             'zone' => $zones === []
-                ? 'Por ahora no tenemos domicilio disponible.'
-                : '¿A qué zona lo enviamos?',
-            'address' => '¿Cuál es la dirección exacta de entrega? Incluí barrio y una referencia.',
-            'name' => '¿A nombre de quién dejamos el pedido?',
-            'phone' => '¿Cuál es tu número de contacto?',
+                ? '📍 Por ahora no tenemos domicilio disponible.'
+                : '📍 ¿A qué zona lo enviamos?',
+            'address' => '📍 ¿Cuál es la dirección exacta de entrega? Incluye barrio y una referencia.',
+            'name' => '🙋 ¿A nombre de quién dejamos el pedido?',
+            'phone' => '📞 ¿Cuál es tu número de contacto?',
             'payment_method' => $paymentMethods === []
-                ? '¿Cómo prefieres pagar?'
-                : '¿Cómo prefieres pagar: '.$this->paymentMethodsText($paymentMethods).'?'
+                ? '💳 ¿Cómo prefieres pagar?'
+                : '💳 ¿Cómo prefieres pagar: '.$this->paymentMethodsText($paymentMethods).'?'
                     .(array_intersect($paymentMethods, ['transferencia', 'billetera', 'nequi', 'daviplata', 'bre_b']) !== []
                         ? ' Si eliges un medio digital, puedes enviar la foto o captura del comprobante en este chat.'
                         : ''),
@@ -5275,10 +5276,11 @@ class WhatsAppConversationManager
     private function confirmationText(Order $order, array $draft): string
     {
         $blocks = [];
-        $blocks[] = '*PEDIDO '.$order->order_number.' RECIBIDO*';
+        $blocks[] = '*✅ PEDIDO '.$order->order_number.' RECIBIDO*';
+        $blocks[] = '────────────';
         $blocks[] = 'Tu pedido quedó a la espera de validación por el restaurante.';
 
-        $productLines = ['*Productos:*'];
+        $productLines = ['*🛒 Productos:*'];
 
         foreach ($order->items as $item) {
             $productLines[] = '• '.$item->quantity.' x '.$item->product_name.' — '.$this->formatMoney((float) $item->subtotal);
@@ -5286,7 +5288,7 @@ class WhatsAppConversationManager
 
         $blocks[] = implode("\n", $productLines);
 
-        $totalLines = ['*Totales:*'];
+        $totalLines = ['*💰 Totales:*'];
         $totalLines[] = 'Subtotal: '.$this->formatMoney((float) $order->subtotal);
 
         if ((float) $order->delivery_fee > 0) {
@@ -5296,13 +5298,13 @@ class WhatsAppConversationManager
         $totalLines[] = '*Total: '.$this->formatMoney((float) $order->total).'*';
         $blocks[] = implode("\n", $totalLines);
 
-        $infoLines = ['*Datos de entrega:*'];
-        $infoLines[] = 'Tipo: domicilio';
+        $infoLines = ['*🛵 Datos de entrega:*'];
+        $infoLines[] = '• Tipo: domicilio';
 
         $customerName = trim((string) ($draft['customer_name'] ?? $order->customer_name ?? ''));
 
         if ($customerName !== '') {
-            $infoLines[] = 'Cliente: '.$customerName;
+            $infoLines[] = '• Cliente: '.$customerName;
         }
 
         $customerPhone = $this->displayPhone($draft);
@@ -5312,35 +5314,35 @@ class WhatsAppConversationManager
         }
 
         if ($customerPhone !== '') {
-            $infoLines[] = 'Teléfono: '.$customerPhone;
+            $infoLines[] = '• Teléfono: '.$customerPhone;
         }
 
         if ($order->order_type === OrderCreationService::ORDER_TYPE_DELIVERY) {
             $zoneName = $order->zone?->name ?? $this->zoneName($order->zone_id ?? $draft['zone_id'] ?? null);
 
             if ($zoneName !== null && $zoneName !== '') {
-                $infoLines[] = 'Zona: '.$zoneName;
+                $infoLines[] = '• Zona: '.$zoneName;
             }
 
             $address = trim((string) ($order->customer_address ?? $draft['customer_address'] ?? ''));
 
             if ($address !== '') {
-                $infoLines[] = 'Dirección/Referencia: '.$address;
+                $infoLines[] = '• Dirección/Referencia: '.$address;
             }
 
             if ($this->hasDeliveryCoordinates($draft)) {
-                $infoLines[] = 'Ubicación: confirmada en el mapa';
+                $infoLines[] = '• Ubicación: confirmada en el mapa';
             }
         }
 
         if ($order->estimated_minutes !== null) {
-            $infoLines[] = 'Tiempo estimado: '.$order->estimated_minutes.' min';
+            $infoLines[] = '• Tiempo estimado: '.$order->estimated_minutes.' min';
         }
 
         $notes = trim((string) ($draft['notes'] ?? ''));
 
         if ($notes !== '') {
-            $infoLines[] = 'Adicional/Nota: '.$notes;
+            $infoLines[] = '• Adicional/Nota: '.$notes;
         }
 
         $blocks[] = implode("\n", $infoLines);
@@ -5349,7 +5351,7 @@ class WhatsAppConversationManager
 
         if ($methodKey !== '') {
             $methodLabel = $this->paymentHeaderLabel($methodKey);
-            $paymentLines = ['*Pago por '.$methodLabel.':*'];
+            $paymentLines = ['*💳 Pago por '.$methodLabel.':*'];
 
             if ($methodKey === 'efectivo') {
                 $cash = trim((string) ($draft['cash_change'] ?? ''));
@@ -5376,9 +5378,9 @@ class WhatsAppConversationManager
             $blocks[] = implode("\n", $paymentLines);
         }
 
-        $blocks[] = 'Puedes consultar el estado con tu código '.$order->order_number.'.';
-        $blocks[] = 'Te avisaremos por WhatsApp cuando el restaurante cambie el estado de tu pedido.';
-        $blocks[] = 'Sigue el estado de tu pedido aquí: '.url('/pedido/'.$order->order_number);
+        $blocks[] = '🔎 Puedes consultar el estado con tu código '.$order->order_number.'.';
+        $blocks[] = '🔔 Te avisaremos por WhatsApp cuando el restaurante cambie el estado de tu pedido.';
+        $blocks[] = '📍 Sigue el estado de tu pedido aquí: '.url('/pedido/'.$order->order_number);
 
         return implode("\n\n", $blocks);
     }

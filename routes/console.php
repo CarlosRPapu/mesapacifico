@@ -86,3 +86,6 @@ Artisan::command('combos:suggest-for {name : Nombre o slug del restaurante} {--s
 })->purpose('Genera (y opcionalmente guarda como borrador) combos sugeridos por IA para un restaurante de prueba');
 
 Schedule::command('restaurants:expire')->dailyAt('01:00');
+Schedule::command('whatsapp:send-confirmation-reminders')
+    ->everyMinute()
+    ->withoutOverlapping();

@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\Restaurant;
 use App\Models\Subscription;
+use App\Models\WhatsAppConfirmationReminder;
 use App\Models\WhatsAppIdentity;
 use App\Models\Zone;
 use App\Services\AI\WhatsAppConversationStore;
@@ -999,5 +1000,103 @@ class WhatsAppAiOrderAssistTest extends TestCase
             ->assertOk();
 
         $this->assertSame(0, Order::count());
+    }
+
+    public function test_summary_schedules_confirmation_reminder_and_sends_it_after_one_minute(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload(
+            'Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
+            'reminder-1',
+        ))->assertOk();
+
+        $this->assertSame(0, Order::count());
+
+        $summary = (string) $this->outgoingTexts()->last();
+
+        $this->assertStringContainsString('RESUMEN DE TU PEDIDO', $summary);
+        $this->assertStringContainsString('────────────', $summary);
+
+        $reminder = WhatsAppConfirmationReminder::query()->first();
+
+        $this->assertNotNull($reminder);
+        $this->assertSame($restaurant->id, $reminder->restaurant_id);
+        $this->assertSame(self::PHONE, $reminder->recipient);
+        $this->assertSame('pending', $reminder->status);
+        $this->assertTrue($reminder->remind_at->greaterThanOrEqualTo(now()->addSeconds(55)));
+
+        // Antes del minuto no se envía nada.
+        $this->travel(50)->seconds();
+        $before = $this->outgoingTexts()->count();
+
+        $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
+
+        $this->assertSame($before, $this->outgoingTexts()->count());
+
+        // Al cumplirse el minuto se envía un aviso claro para confirmar.
+        $this->travel(20)->seconds();
+        $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
+
+        $texts = $this->outgoingTexts();
+
+        $this->assertSame($before + 1, $texts->count());
+
+        $reminderText = (string) $texts->last();
+
+        $this->assertStringContainsString('AÚN NO ESTÁ CONFIRMADO', mb_strtoupper($reminderText));
+        $this->assertStringContainsString('Pargo frito', $reminderText);
+        $this->assertStringContainsString('*SÍ*', $reminderText);
+        $this->assertSame(0, Order::count());
+
+        $reminder->refresh();
+
+        $this->assertSame('sent', $reminder->status);
+        $this->assertNotNull($reminder->sent_at);
+
+        // No se reenvía el recordatorio en la siguiente ejecución.
+        $this->travel(60)->seconds();
+        $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
+        $this->assertSame($before + 1, $this->outgoingTexts()->count());
+    }
+
+    public function test_confirmation_before_reminder_cancels_pending_reminder(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 35000);
+        $this->zone($restaurant);
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload(
+            'Quiero 1 pargo frito para domicilio en Centro, mi dirección es Calle 123, me llamo Juan, pago efectivo',
+            'reminder-cancel-1',
+        ))->assertOk();
+
+        $reminder = WhatsAppConfirmationReminder::query()->firstOrFail();
+
+        $this->assertSame('pending', $reminder->status);
+
+        $this->travel(30)->seconds();
+
+        $this->postJson('/webhooks/evolution/instAssist', $this->payload('Sí', 'reminder-cancel-2'))
+            ->assertOk();
+
+        $this->assertSame(1, Order::count());
+
+        $reminder->refresh();
+
+        $this->assertSame('cancelled', $reminder->status);
+
+        $this->travel(60)->seconds();
+        $before = $this->outgoingTexts()->count();
+
+        $this->artisan('whatsapp:send-confirmation-reminders')->assertSuccessful();
+
+        $this->assertSame($before, $this->outgoingTexts()->count());
     }
 }
