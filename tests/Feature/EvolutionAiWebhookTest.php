@@ -189,7 +189,8 @@ class EvolutionAiWebhookTest extends TestCase
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://evo-pacifico.example/message/sendText/pacifico_main'
             && $request['number'] === '573153403148'
-            && $request['text'] === 'Claro, te ayudo con tu pedido.');
+            && str_contains((string) $request['text'], 'inteligencia artificial')
+            && str_ends_with((string) $request['text'], 'Claro, te ayudo con tu pedido.'));
 
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'restaurante_prueba'));
     }
@@ -484,7 +485,8 @@ class EvolutionAiWebhookTest extends TestCase
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://evo-pacifico.example/message/sendText/pacifico_main'
             && $request['number'] === '142988487446682@lid'
-            && $request['text'] === 'Te ayudo con tu pedido.');
+            && str_contains((string) $request['text'], 'inteligencia artificial')
+            && str_ends_with((string) $request['text'], 'Te ayudo con tu pedido.'));
 
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/chat/findContacts/'));
     }
@@ -673,7 +675,8 @@ class EvolutionAiWebhookTest extends TestCase
         Http::assertSent(function (Request $request) {
             return $request->url() === 'https://evo-a.example/message/sendText/instA'
                 && $request['number'] === '5491100000000'
-                && $request['text'] === 'La pizza cuesta 100.';
+                && str_contains((string) $request['text'], 'inteligencia artificial')
+                && str_ends_with((string) $request['text'], 'La pizza cuesta 100.');
         });
     }
 
@@ -2526,6 +2529,120 @@ class EvolutionAiWebhookTest extends TestCase
         $this->assertStringContainsString('3 x Jugo Natural', (string) $this->outgoingTexts()->last());
 
         $this->assertSame(0, Order::count());
+    }
+
+    public function test_first_contact_welcome_discloses_that_the_customer_is_talking_to_ai(): void
+    {
+        config(['services.ai.first_contact_greeting' => true]);
+        Http::fake();
+
+        $this->restaurant([
+            'business_name' => 'El Pacífico',
+            'slug' => 'pacifico-ai-disclosure-welcome',
+            'whatsapp_config' => [
+                'instance' => 'instA',
+                'base_url' => 'https://evo-a.example',
+                'api_key' => 'secret-a',
+            ],
+        ]);
+
+        $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', 'Hola', [
+            'id' => 'disclosure-welcome-1',
+            'remoteJid' => '573153403148@s.whatsapp.net',
+            'remoteJidAlt' => null,
+            'senderPn' => null,
+        ]))->assertOk()->assertJsonPath('replied', true);
+
+        $text = (string) $this->outgoingTexts()->last();
+
+        $this->assertStringContainsString('asistente virtual', $text);
+        $this->assertStringContainsString('inteligencia artificial', $text);
+        $this->assertStringContainsString('respuestas son automáticas', $text);
+        $this->assertStringNotContainsString('asistente automático', $text);
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/chat/sendPresence/'));
+    }
+
+    public function test_first_ai_reply_discloses_ai_and_sends_typing_before_generating_the_answer(): void
+    {
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response($this->fakeGemini('La pizza cuesta 100.'), 200),
+            'https://evo-a.example/*' => Http::response(['key' => ['id' => 'mid-ai']], 200),
+        ]);
+
+        $restaurant = $this->restaurant([
+            'business_name' => 'Pizzería Central',
+            'slug' => 'pizzeria-central-disclosure',
+            'whatsapp_config' => [
+                'instance' => 'instA',
+                'base_url' => 'https://evo-a.example',
+                'api_key' => 'secret-a',
+            ],
+        ]);
+        $this->product($restaurant, 'Pizza Mía', 100);
+
+        $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', '¿Cuánto cuesta la pizza?', [
+            'id' => 'disclosure-ai-1',
+            'remoteJid' => '573153403148@s.whatsapp.net',
+            'remoteJidAlt' => null,
+            'senderPn' => null,
+        ]))->assertOk()->assertJsonPath('used_ai', true)->assertJsonPath('replied', true);
+
+        $recorded = Http::recorded();
+        $presenceIndex = $recorded->search(fn (array $pair) => str_contains($pair[0]->url(), '/chat/sendPresence/instA'));
+        $aiIndex = $recorded->search(fn (array $pair) => str_contains($pair[0]->url(), 'generativelanguage.googleapis.com'));
+        $sendIndex = $recorded->search(fn (array $pair) => str_contains($pair[0]->url(), '/message/sendText/instA'));
+
+        $this->assertIsInt($presenceIndex);
+        $this->assertIsInt($aiIndex);
+        $this->assertIsInt($sendIndex);
+        $this->assertLessThan($aiIndex, $presenceIndex);
+        $this->assertLessThan($sendIndex, $aiIndex);
+
+        $presenceRequest = $recorded[$presenceIndex][0];
+        $this->assertSame('573153403148', $presenceRequest['number']);
+        $this->assertSame('composing', $presenceRequest['presence']);
+        $this->assertSame(2000, $presenceRequest['delay']);
+
+        $text = (string) $this->outgoingTexts()->last();
+        $this->assertStringStartsWith('🤖 Soy un asistente virtual con inteligencia artificial (IA).', $text);
+        $this->assertStringContainsString('Mis respuestas son automáticas.', $text);
+        $this->assertStringEndsWith('La pizza cuesta 100.', $text);
+        $this->assertStringNotContainsString('asistente automático', $text);
+    }
+
+    public function test_ai_disclosure_is_shown_only_on_the_first_assistant_reply(): void
+    {
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response($this->fakeGemini('Tenemos pizza artesanal.'), 200),
+            'https://evo-a.example/*' => Http::response(['status' => 'success'], 200),
+        ]);
+
+        $restaurant = $this->restaurant([
+            'business_name' => 'Pizzería Central',
+            'slug' => 'pizzeria-central-disclosure-once',
+            'whatsapp_config' => [
+                'instance' => 'instA',
+                'base_url' => 'https://evo-a.example',
+                'api_key' => 'secret-a',
+            ],
+        ]);
+        $this->product($restaurant, 'Pizza Mía', 100);
+
+        $send = fn (string $text, string $id) => $this->postJson('/webhooks/evolution/instA', $this->realPayload('instA', $text, [
+            'id' => $id,
+            'remoteJid' => '573153403148@s.whatsapp.net',
+            'remoteJidAlt' => null,
+            'senderPn' => null,
+        ]))->assertOk()->assertJsonPath('used_ai', true);
+
+        $send('¿Cuánto cuesta la pizza?', 'disclosure-once-1');
+        $send('¿Qué recomendación tienes?', 'disclosure-once-2');
+
+        $texts = $this->outgoingTexts();
+        $this->assertCount(2, $texts);
+        $this->assertStringContainsString('inteligencia artificial', (string) $texts[0]);
+        $this->assertStringNotContainsString('inteligencia artificial', (string) $texts[1]);
+        $this->assertSame(2, Http::recorded(fn (Request $request) => str_contains($request->url(), '/chat/sendPresence/instA'))->count());
     }
 
     private function asksForCustomerData(string $text): bool

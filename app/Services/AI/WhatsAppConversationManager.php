@@ -1075,6 +1075,41 @@ class WhatsAppConversationManager
         $this->store->appendTurn($restaurantId, $recipient, 'assistant', trim($text));
     }
 
+    public function hasAssistantReply(int $restaurantId, string $recipient): bool
+    {
+        $state = $this->store->get($restaurantId, $recipient);
+
+        foreach ($state['turns'] ?? [] as $turn) {
+            if (($turn['role'] ?? null) === 'assistant' && trim((string) ($turn['content'] ?? '')) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function replaceLastAssistantTurnContent(int $restaurantId, string $recipient, string $expected, string $replacement): void
+    {
+        $state = $this->store->get($restaurantId, $recipient);
+        $turns = $state['turns'] ?? [];
+
+        for ($index = count($turns) - 1; $index >= 0; $index--) {
+            if (($turns[$index]['role'] ?? null) !== 'assistant') {
+                continue;
+            }
+
+            if (trim((string) ($turns[$index]['content'] ?? '')) !== trim($expected)) {
+                return;
+            }
+
+            $turns[$index]['content'] = trim($replacement);
+            $state['turns'] = $turns;
+            $this->store->put($restaurantId, $recipient, $state);
+
+            return;
+        }
+    }
+
     /**
      * Genera el siguiente mensaje del flujo cuando la ubicación ya quedó
      * guardada desde el enlace. No vuelve a pedir dirección y, si falta, pide el
@@ -1419,7 +1454,8 @@ class WhatsAppConversationManager
         $ordersAccepted = ($context['pedidos_aceptados'] ?? true) !== false;
 
         $lines = [
-            '¡Hola! 👋 Soy el asistente de *'.$name.'* 🌊',
+            '¡Hola! 👋 Soy un asistente virtual con inteligencia artificial (IA) de *'.$name.'*. 🌊',
+            'Mis respuestas son automáticas.',
             '',
             '¿Cómo te gustaría continuar?',
             '',

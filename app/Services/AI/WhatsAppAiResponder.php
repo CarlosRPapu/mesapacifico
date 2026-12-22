@@ -4,6 +4,7 @@ namespace App\Services\AI;
 
 use App\Models\Order;
 use App\Models\Restaurant;
+use App\Services\WhatsAppNotificationService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -39,12 +40,39 @@ class WhatsAppAiResponder
     public function __construct(
         private RestaurantAiContextBuilder $contextBuilder,
         private WhatsAppConversationManager $conversation,
+        private ?WhatsAppNotificationService $notifications = null,
     ) {}
 
     /**
      * @return array{text: string, used_ai: bool, provider: string, model: string, elapsed_ms: int, order_id: ?int, order_number: ?string}
      */
     public function respond(Restaurant $restaurant, string $message, ?string $recipient = null, array $incoming = []): array
+    {
+        $recipientKey = $recipient !== null && trim($recipient) !== '' ? trim($recipient) : 'unknown';
+        $shouldDisclose = $restaurant->whatsappBotEnabled()
+            && ! $this->conversation->hasAssistantReply($restaurant->getKey(), $recipientKey);
+
+        $response = $this->respondInternal($restaurant, $message, $recipient, $incoming);
+
+        if (! $shouldDisclose) {
+            return $response;
+        }
+
+        $text = (string) ($response['text'] ?? '');
+        $disclosed = WhatsAppAiDisclosure::ensure($text);
+
+        if ($disclosed !== $text) {
+            $response['text'] = $disclosed;
+            $this->conversation->replaceLastAssistantTurnContent($restaurant->getKey(), $recipientKey, $text, $disclosed);
+        }
+
+        return $response;
+    }
+
+    /**
+     * @return array{text: string, used_ai: bool, provider: string, model: string, elapsed_ms: int, order_id: ?int, order_number: ?string}
+     */
+    private function respondInternal(Restaurant $restaurant, string $message, ?string $recipient = null, array $incoming = []): array
     {
         $ai = $this->aiSettings();
         $startedAt = microtime(true);
@@ -395,7 +423,7 @@ class WhatsAppAiResponder
             }
         }
 
-        $text = $this->askAi($restaurant, $message, $context, $ai, $conversationState);
+        $text = $this->askAi($restaurant, $message, $context, $ai, $conversationState, $recipientKey);
         $text = $text === null ? null : $this->replaceUnsupportedEscalation($text, $restaurant, $context, $conversationState);
         $text = $text === null ? null : $this->sanitizeCustomerOutput($text);
         $text = $text === null ? null : $this->enforcePhoneConsistency($text, $conversationState);
@@ -746,7 +774,28 @@ class WhatsAppAiResponder
         ];
     }
 
-    private function askAi(Restaurant $restaurant, string $message, array $context, array $ai, array $conversation = []): ?string
+    private function sendTypingIndicator(Restaurant $restaurant, string $recipient): void
+    {
+        try {
+            $notifications = $this->notifications ?? app(WhatsAppNotificationService::class);
+            $result = $notifications->sendTypingIndicator($restaurant, $recipient);
+
+            if (! (bool) ($result['success'] ?? false)) {
+                Log::debug('WhatsAppAiResponder: no se pudo mostrar el indicador de escritura', [
+                    'restaurant_id' => $restaurant->getKey(),
+                    'status' => $result['status'] ?? 'failed',
+                    'error_code' => $result['error_code'] ?? null,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('WhatsAppAiResponder: fallo al mostrar el indicador de escritura', [
+                'restaurant_id' => $restaurant->getKey(),
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function askAi(Restaurant $restaurant, string $message, array $context, array $ai, array $conversation = [], ?string $recipient = null): ?string
     {
         $message = trim($message);
         $provider = $ai['provider'];
@@ -785,6 +834,10 @@ class WhatsAppAiResponder
             ]);
 
             return null;
+        }
+
+        if (is_string($recipient) && trim($recipient) !== '' && trim($recipient) !== 'unknown') {
+            $this->sendTypingIndicator($restaurant, $recipient);
         }
 
         // Las preguntas no reintentan: si la IA falla se responde al instante

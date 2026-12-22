@@ -335,6 +335,69 @@ class WhatsAppNotificationService
         ]);
     }
 
+    public function sendTypingIndicator(?Restaurant $restaurant, ?string $to, array $context = []): array
+    {
+        if ($restaurant === null) {
+            return ['driver' => null, 'success' => false, 'status' => 'failed', 'error_code' => 'missing_restaurant', 'error' => 'No se encontró el restaurante.'];
+        }
+
+        $config = $this->restaurantConfig($restaurant);
+        $eventInstance = $context['event_instance'] ?? null;
+
+        if (is_string($eventInstance) && trim($eventInstance) !== '') {
+            $config['event_instance'] = trim($eventInstance);
+        }
+
+        $recipient = $this->normalizePhone($to, $config);
+
+        if ($recipient === null) {
+            return ['driver' => null, 'success' => false, 'status' => 'failed', 'error_code' => 'missing_recipient', 'error' => 'No se encontró número de destino.'];
+        }
+
+        $attempts = [];
+
+        foreach ($this->resolveChain($restaurant, $config) as $driverName) {
+            $driver = $this->drivers()[$driverName] ?? null;
+
+            if ($driver === null || ! method_exists($driver, 'sendTyping')) {
+                $attempts[] = ['driver' => $driverName, 'success' => false, 'status' => 'unsupported', 'error_code' => 'typing_unsupported', 'error' => 'El driver no admite indicador de escritura.'];
+
+                continue;
+            }
+
+            try {
+                $result = $driver->sendTyping($recipient, $restaurant, $config);
+            } catch (\Throwable $e) {
+                Log::warning('WhatsAppNotificationService: el driver lanzó excepción al mostrar escritura', [
+                    'restaurant_id' => $restaurant->getKey(),
+                    'driver' => $driverName,
+                    'error' => $e->getMessage(),
+                ]);
+
+                $result = ['driver' => $driverName, 'success' => false, 'status' => 'failed', 'error_code' => 'provider_exception', 'error' => $e->getMessage()];
+            }
+
+            $result = is_array($result) ? $result : ['success' => false, 'status' => 'failed', 'error' => 'Respuesta inválida del driver.'];
+            $result['driver'] = $result['driver'] ?? $driverName;
+            $attempts[] = $result;
+
+            if ($result['success'] ?? false) {
+                return $result;
+            }
+        }
+
+        $last = $attempts[count($attempts) - 1] ?? [];
+
+        return [
+            'driver' => $last['driver'] ?? null,
+            'success' => false,
+            'status' => $last['status'] ?? 'failed',
+            'error_code' => $last['error_code'] ?? 'typing_failed',
+            'error' => $last['error'] ?? 'No se pudo mostrar el indicador de escritura.',
+            'attempts' => $attempts,
+        ];
+    }
+
     public function listen(): void
     {
         Order::created(function (Order $order): void {

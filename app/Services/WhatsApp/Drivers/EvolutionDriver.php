@@ -44,6 +44,114 @@ class EvolutionDriver implements WhatsAppDriver
         return $result ?? $this->failure('missing_instance', 'Falta la instancia de Evolution API.');
     }
 
+    public function sendTyping(string $to, Restaurant $restaurant, array $config): array
+    {
+        $candidates = $this->resolveInstanceCandidates($restaurant, $config);
+        $result = null;
+
+        foreach ($candidates as $index => $candidate) {
+            $result = $this->sendTypingTo($to, $restaurant, $config, $candidate);
+
+            if ((bool) ($result['success'] ?? false)) {
+                return $result;
+            }
+
+            if (! $this->isUnknownInstanceFailure($result)) {
+                return $result;
+            }
+
+            $next = $candidates[$index + 1] ?? null;
+
+            if ($next !== null) {
+                Log::warning('EvolutionDriver: la instancia no existe al mostrar escritura, se probará una alternativa', [
+                    'restaurant_id' => $restaurant->getKey(),
+                    'failed_instance' => $candidate,
+                    'next_instance' => $next,
+                ]);
+            }
+        }
+
+        return $result ?? $this->failure('missing_instance', 'Falta la instancia de Evolution API.');
+    }
+
+    private function sendTypingTo(string $to, Restaurant $restaurant, array $config, ?string $forcedInstance = null): array
+    {
+        $to = trim($to);
+
+        if ($to === '') {
+            return $this->failure('missing_recipient', 'No se encontró número de destino.');
+        }
+
+        $baseUrl = rtrim($this->stringValue($config, ['base_url', 'api_url', 'url', 'evolution_url', 'host'], $this->env('EVOLUTION_API_URL', $this->env('EVOLUTION_BASE_URL', 'http://localhost:8080'))), '/');
+        $instance = $forcedInstance ?? $this->resolveInstance($restaurant, $config);
+        $apiKey = $this->stringValue($config, ['api_key', 'apikey', 'apiKey', 'key', 'token', 'auth_token', 'instance_token'], $this->env('EVOLUTION_API_KEY', $this->env('EVOLUTION_APIKEY', '')));
+        $timeout = min(max(1, $this->intValue($config, ['timeout', 'timeout_seconds'], 10)), 3);
+        $delayMs = max(0, $this->intValue($config, ['typing_delay_ms', 'presence_delay_ms'], 2000));
+
+        if ($baseUrl === '') {
+            return $this->failure('missing_base_url', 'Falta la URL base de Evolution API.');
+        }
+
+        if ($instance === '') {
+            return $this->failure('missing_instance', 'Falta la instancia de Evolution API.');
+        }
+
+        $url = $baseUrl.'/chat/sendPresence/'.rawurlencode($instance);
+        $headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json'];
+
+        if ($apiKey !== '') {
+            $headers['apikey'] = $apiKey;
+            $headers['Authorization'] = 'Bearer '.$apiKey;
+        }
+
+        $payload = [
+            'number' => $to,
+            'presence' => 'composing',
+            'delay' => $delayMs,
+        ];
+
+        try {
+            $response = Http::withHeaders($headers)
+                ->timeout($timeout)
+                ->acceptJson()
+                ->post($url, $payload);
+
+            $json = $response->json();
+            $json = is_array($json) ? $json : [];
+
+            if (! $response->successful() || (isset($json['error']) && $json['error'])) {
+                Log::warning('EvolutionDriver: Evolution API respondió con error al mostrar escritura', [
+                    'restaurant_id' => $restaurant->getKey(),
+                    'instance' => $instance,
+                    'status' => $response->status(),
+                    'to' => $to,
+                    'body' => substr((string) $response->body(), 0, 2000),
+                ]);
+
+                return $this->failure('provider_error', $this->errorMessage($json, 'Evolution API respondió con error.', $response->status()), $json, $response->status());
+            }
+
+            return [
+                'driver' => $this->name(),
+                'success' => true,
+                'delivered' => false,
+                'status' => 'composing',
+                'message_id' => null,
+                'wa_me_link' => null,
+                'raw' => $json,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('EvolutionDriver: fallo al mostrar escritura', [
+                'restaurant_id' => $restaurant->getKey(),
+                'instance' => $instance,
+                'to' => $to,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $this->failure('provider_exception', $e->getMessage());
+        }
+    }
+
     private function sendTo(string $to, string $message, Restaurant $restaurant, array $config, bool $allowLidResolution, ?string $forcedInstance = null): array
     {
         $to = trim($to);
