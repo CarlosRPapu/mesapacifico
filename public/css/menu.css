@@ -9,11 +9,11 @@ html{background:var(--m-bg);font-family:Inter,ui-sans-serif,system-ui,-apple-sys
 body{margin:0;min-width:0;overflow-x:clip;background:radial-gradient(circle at 8% 0,rgba(16,140,128,.12),transparent 26%),radial-gradient(circle at 100% 12%,rgba(227,196,116,.05),transparent 22%),var(--m-bg);min-height:100vh;min-height:100svh;color:var(--m-text)}
 button,input,textarea{font:inherit}.hidden,.hide{display:none!important}button{cursor:pointer}.muted{color:var(--m-muted)}.small{font-size:.78rem}
 .menu-shell{width:100%;max-width:1180px;margin:0 auto;padding-bottom:108px;min-width:0;overflow:clip}
-.menu-top{min-height:68px;padding:10px clamp(12px,2.4vw,24px);display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:30;background:rgba(6,12,11,.92);backdrop-filter:blur(18px);border-bottom:1px solid var(--m-line-soft)}
+.menu-top{min-height:68px;padding:10px clamp(12px,2.4vw,24px);display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:30;background:rgba(6,12,11,.92);border-bottom:1px solid var(--m-line-soft)}
 .restaurant-brand{display:flex;align-items:center;gap:10px;min-width:0}.restaurant-brand img,.brand-fallback{width:42px;height:42px;border-radius:13px;flex:none;background:#0e1916}.restaurant-brand img{object-fit:cover;object-position:center}.brand-fallback{display:grid;place-items:center;color:var(--m-gold);font-weight:900;border:1px solid #443c27}.brand-copy{min-width:0}.restaurant-name{font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.restaurant-subtitle{font-size:.69rem;color:var(--m-muted);margin-top:1px}.table-pill{display:inline-flex;align-items:center;background:#102824;border:1px solid #28554d;color:#d7f6ee;padding:7px 10px;border-radius:999px;font-size:.76rem;white-space:nowrap}
 .menu-main{padding:12px clamp(12px,2.4vw,24px) 0;min-width:0}.menu-intro-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}.menu-hero{min-height:210px;border-radius:26px;position:relative;overflow:hidden;background:linear-gradient(135deg,#17221f,#2b2617);box-shadow:var(--m-shadow)}.menu-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}.menu-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(4,9,8,.97) 0%,rgba(4,9,8,.58) 44%,rgba(4,9,8,.06) 82%),linear-gradient(90deg,rgba(4,9,8,.4),transparent 70%)}.menu-hero-content{position:absolute;z-index:2;left:18px;right:18px;bottom:17px}.eyebrow{display:block;color:var(--m-gold);font-size:.65rem;font-weight:850;letter-spacing:.14em;text-transform:uppercase}.menu-hero h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1.9rem,7vw,3rem);line-height:.98;margin:5px 0 7px;letter-spacing:-.035em}.menu-hero p{margin:0;max-width:520px;color:#e7e0d4;font-size:.87rem;line-height:1.42}
 .guest-panel{display:grid;gap:10px;min-width:0}.welcome-card,.active-order,.service-note{border:1px solid var(--m-line);border-radius:19px;background:linear-gradient(145deg,#0f1d19,#17170f);min-width:0}.welcome-card{padding:14px;display:flex;gap:11px;align-items:flex-start}.welcome-icon{width:40px;height:40px;border-radius:13px;background:#17332e;color:var(--m-gold);display:grid;place-items:center;flex:none;font-size:1rem}.welcome-card strong{display:block}.welcome-card p{font-size:.8rem;line-height:1.38;color:var(--m-muted);margin:4px 0 0}.active-order{padding:13px 14px;display:flex;justify-content:space-between;gap:12px;align-items:center;background:linear-gradient(135deg,#10261f,#11201b)}.active-order strong{display:block;margin-top:3px}.active-order small,.service-note small{display:block;color:var(--m-muted);margin-top:2px}.active-order a{color:#b8f4d7;font-weight:850;text-decoration:none;white-space:nowrap;font-size:.82rem}.service-note{padding:11px 13px;display:flex;align-items:center;gap:10px;background:#0d1714}.service-dot{width:9px;height:9px;border-radius:50%;background:var(--m-ok);box-shadow:0 0 0 5px rgba(66,206,133,.1);flex:none}.service-note strong{font-size:.83rem}.service-note small{font-size:.7rem}
-.menu-tools{margin:12px 0 2px;position:sticky;top:68px;z-index:20;padding:7px 0 4px;background:linear-gradient(180deg,rgba(6,12,11,.98) 78%,rgba(6,12,11,0));backdrop-filter:blur(14px);min-width:0}.search-wrap{min-width:0}.search{display:flex;align-items:center;gap:8px;background:#0e1815;border:1px solid var(--m-line);padding:0 12px;border-radius:15px;min-height:46px;transition:border-color .18s,box-shadow .18s}.search:focus-within{border-color:#39766c;box-shadow:0 0 0 3px rgba(14,136,125,.12)}.search input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--m-text);font-size:16px}.search input::placeholder{color:#6f7c77}.clear-search{width:32px;height:32px;border:0;border-radius:50%;background:#1b2925;color:#ced8d3;font-size:1.1rem;display:grid;place-items:center}.categories{display:flex;gap:7px;overflow-x:auto;overscroll-behavior-inline:contain;padding:8px 0 7px;scrollbar-width:none;max-width:100%}.categories::-webkit-scrollbar{display:none}.category-btn{border:1px solid var(--m-line);background:#0f1816;color:#c5cfca;border-radius:999px;padding:7px 11px;white-space:nowrap;min-height:36px;font-size:.8rem}.category-btn.active{background:linear-gradient(180deg,#128f84,#0a6059);color:#fff;border-color:#19988c}
+.menu-tools{margin:12px 0 2px;position:sticky;top:68px;z-index:20;padding:7px 0 4px;background:linear-gradient(180deg,rgba(6,12,11,.98) 78%,rgba(6,12,11,0));min-width:0}.search-wrap{min-width:0}.search{display:flex;align-items:center;gap:8px;background:#0e1815;border:1px solid var(--m-line);padding:0 12px;border-radius:15px;min-height:46px;transition:border-color .18s,box-shadow .18s}.search:focus-within{border-color:#39766c;box-shadow:0 0 0 3px rgba(14,136,125,.12)}.search input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--m-text);font-size:16px}.search input::placeholder{color:#6f7c77}.clear-search{width:32px;height:32px;border:0;border-radius:50%;background:#1b2925;color:#ced8d3;font-size:1.1rem;display:grid;place-items:center}.categories{display:flex;gap:7px;overflow-x:auto;overscroll-behavior-inline:contain;padding:8px 0 7px;scrollbar-width:none;max-width:100%}.categories::-webkit-scrollbar{display:none}.category-btn{border:1px solid var(--m-line);background:#0f1816;color:#c5cfca;border-radius:999px;padding:7px 11px;white-space:nowrap;min-height:36px;font-size:.8rem}.category-btn.active{background:linear-gradient(180deg,#128f84,#0a6059);color:#fff;border-color:#19988c}
 .menu-section{padding:14px 0 6px;min-width:0}.menu-section-title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:0 0 10px;min-width:0}.menu-section-title>div{min-width:0}.menu-section h2{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1.28rem,4vw,1.7rem);margin:3px 0 0}.text-action{border:0;background:transparent;color:#b9c7c1;font-weight:800;padding:7px 0;white-space:nowrap}.catalog-meta{font-size:.75rem;color:var(--m-muted);white-space:nowrap}
 .featured{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;min-width:0}.feature-card{border:1px solid var(--m-line);background:#0e1715;border-radius:18px;overflow:hidden;min-width:0}.feature-open{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:left;min-width:0}.feature-photo{aspect-ratio:4/3}.feature-body{padding:9px 10px 11px;display:grid;gap:6px;min-width:0}.feature-body strong{display:block;font-size:.86rem;line-height:1.18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.feature-body span{display:block;color:var(--m-muted);font-size:.67rem;margin-top:2px}.feature-body .menu-price{font-size:.9rem}
 .image-frame{position:relative;overflow:hidden;background:linear-gradient(145deg,#193029,#261e12)}.image-frame img{width:100%;height:100%;display:block;object-fit:cover;object-position:center;position:relative;z-index:2}.image-fallback{position:absolute;inset:0;display:grid;place-items:center;color:rgba(227,196,116,.8);font-family:Georgia,serif;font-size:1.8rem;font-weight:700;z-index:1;background:radial-gradient(circle at 70% 30%,rgba(14,136,125,.35),transparent 30%),linear-gradient(145deg,#17221f,#422b14)}
@@ -157,7 +157,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .menu-hero--editorial{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;background:linear-gradient(160deg,#101b18,#0a110f);border:1px solid var(--m-line);border-radius:26px;box-shadow:var(--m-shadow);isolation:isolate}
 .menu-hero--editorial::after{display:none}
 .menu-hero--editorial .menu-hero-media{position:relative;height:clamp(170px,46vw,250px);min-height:0;overflow:hidden;background:linear-gradient(135deg,#17221f,#2b2617)}
-.menu-hero--editorial .menu-hero-media img{position:absolute;inset:-12% 0;width:100%;height:124%;object-fit:cover;object-position:center;z-index:1;transform:translate3d(0,var(--parallax-y,0px),0) scale(1.05);will-change:transform}
+.menu-hero--editorial .menu-hero-media img{position:absolute;inset:-12% 0;width:100%;height:124%;object-fit:cover;object-position:center;z-index:1}
 .menu-hero--editorial .menu-hero-media::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(4,9,8,.12) 0%,rgba(4,9,8,.12) 48%,rgba(4,9,8,.56) 100%)}
 .menu-hero--editorial .menu-hero-fallback{position:absolute;inset:0;z-index:1;display:grid;place-items:center;font-family:Georgia,"Times New Roman",serif;font-size:clamp(4rem,16vw,8rem);color:rgba(226,193,113,.32);background:radial-gradient(circle at 70% 25%,rgba(14,136,125,.35),transparent 34%),linear-gradient(145deg,#17221f,#3a2916)}
 .menu-hero--editorial .menu-hero-content{position:static;left:auto;right:auto;bottom:auto;z-index:3;padding:clamp(16px,3.6vw,26px);display:flex;flex-direction:column;justify-content:center;min-width:0;background:linear-gradient(160deg,#0f1b18 0%,#0b1311 72%,#17170f 100%)}
@@ -541,36 +541,32 @@ body::before{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-
 body::after{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:var(--grain-opacity,.05);background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='160'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.82'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'%20opacity='.55'/%3E%3C/svg%3E");background-size:160px 160px;background-repeat:repeat;mix-blend-mode:soft-light}
 
 /* Hero con capas en perspectiva, foto limpia integrada y texto nítido en HTML. */
-.restaurant-home{perspective:1200px;transform-style:preserve-3d;border-radius:30px;border-color:var(--border-strong);box-shadow:0 30px 70px var(--shadow),inset 0 1px 0 var(--bevel-light),inset 0 -1px 0 var(--bevel-dark)}
+.restaurant-home{perspective:none;transform-style:flat;border-radius:30px;border-color:var(--border-strong);box-shadow:0 30px 70px var(--shadow),inset 0 1px 0 var(--bevel-light),inset 0 -1px 0 var(--bevel-dark)}
 .restaurant-home::after{content:"";position:absolute;inset:0;z-index:4;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px var(--border),inset 0 28px 50px -34px var(--halo)}
 .restaurant-home-halo{z-index:0}
-.restaurant-home-main{z-index:3;transform-style:preserve-3d;transform:translate3d(0,var(--hero-copy-y,0px),16px);will-change:transform}
-.restaurant-home-media{z-index:1;transform-style:preserve-3d;transform:translate3d(0,var(--hero-media-y,0px),-18px) scale(1.015);will-change:transform;border:1px solid var(--border-strong);box-shadow:0 18px 40px var(--shadow-strong),inset 0 1px 0 var(--bevel-light)}
+.restaurant-home-main{z-index:3}
+.restaurant-home-media{z-index:1;border:1px solid var(--border-strong);box-shadow:0 18px 40px var(--shadow-strong),inset 0 1px 0 var(--bevel-light)}
 .restaurant-home-media::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(90deg,var(--hero-bg) 0%,transparent 16%,transparent 84%,var(--hero-bg) 100%),linear-gradient(0deg,var(--hero-bg-2) 0%,transparent 28%),radial-gradient(ellipse at 50% 45%,transparent 55%,var(--vignette) 130%);opacity:.85}
 .restaurant-home-media img{object-fit:cover;object-position:center;transform:scale(1.02)}
 .restaurant-home-media.is-failed{display:none}
 
-/* Barra superior compacta acoplada al scroll: logo y medidas fijas, solo opacity de estado. */
-.menu-top{top:0;box-sizing:border-box;transition:background-color .24s ease,box-shadow .24s ease,border-color .24s ease}
-.restaurant-subtitle{transition:opacity .22s ease}
-.menu-top.is-compact{background:var(--bg-header);box-shadow:0 14px 32px var(--shadow-strong),inset 0 1px 0 var(--bevel-light)}
-.menu-top.is-compact .restaurant-subtitle{opacity:.72}
-.menu-tools{min-width:0;transition:box-shadow .22s ease,background-color .22s ease,border-color .22s ease}
+/* Barra superior fija: sin transiciones ligadas al scroll. */
+.menu-top{top:0;box-sizing:border-box}
+.menu-tools{min-width:0}
 
 /* Imágenes de platos: proporción fija, encuadre centrado, marco y respaldo cálido. */
-.product-list,.featured{perspective:1400px}
 .product-photo,.feature-photo,.cart-thumb,.dialog-hero{position:relative;overflow:hidden;border:1px solid var(--border-strong);border-radius:15px;background:radial-gradient(circle at 30% 20%,var(--accent-soft),transparent 55%),linear-gradient(145deg,var(--bg-elevated),var(--bg-card-2));box-shadow:0 10px 22px var(--shadow),inset 0 1px 0 var(--bevel-light),inset 0 -1px 0 var(--bevel-dark)}
 .product-photo{width:100%;aspect-ratio:1/1;flex:none}
 .feature-photo{width:100%;aspect-ratio:4/3}
 .dialog-hero{aspect-ratio:16/10;border-radius:0;border-width:0 0 1px;border-bottom-color:var(--border)}
 .cart-thumb{border-radius:12px}
 .product-photo::after,.feature-photo::after,.cart-thumb::after,.dialog-hero::after{content:"";position:absolute;inset:0;z-index:3;border-radius:inherit;pointer-events:none;background:linear-gradient(145deg,rgba(255,255,255,.16) 0%,transparent 34%,transparent 72%,rgba(0,0,0,.14) 100%);box-shadow:inset 0 1px 0 var(--bevel-light),inset 0 0 0 1px var(--bevel-light)}
-.image-frame img{width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.001);transition:transform .45s cubic-bezier(.22,1,.36,1),filter .35s ease}
+.image-frame img{width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.001)}
 .image-fallback{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px;text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:1.55rem;font-weight:700;letter-spacing:.02em;color:var(--accent);text-shadow:0 0 22px var(--halo);background:radial-gradient(circle at 72% 24%,var(--accent-soft) 0%,transparent 40%),radial-gradient(circle at 20% 90%,var(--accent-2-soft) 0%,transparent 45%),linear-gradient(145deg,var(--bg-elevated),var(--bg-card-2))}
 .image-fallback::after{content:"Sin foto";font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:.52rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--text-soft);padding:3px 7px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-card);box-shadow:inset 0 1px 0 var(--bevel-light);text-shadow:none;opacity:.9}
 
-/* Respuesta 3D sutil en tarjetas; el botón Agregar conserva su propio relieve. */
-.menu-product,.feature-card{transform-style:preserve-3d;transition:transform .28s cubic-bezier(.22,1,.36,1),border-color .22s ease,background .22s ease,box-shadow .28s ease}
+/* Respuesta táctil sutil en tarjetas; el botón Agregar conserva su propio relieve. */
+.menu-product,.feature-card{transform-style:flat}
 @media(hover:hover) and (pointer:fine){
   .menu-product:hover,.feature-card:hover{transform:translate3d(0,-4px,14px) rotateX(1.1deg);border-color:var(--border-strong);box-shadow:0 26px 52px var(--shadow-strong),inset 0 1px 0 var(--bevel-light),0 0 0 1px var(--accent-soft),0 0 30px var(--halo)}
   .product-main:hover .product-photo img,.feature-open:hover .feature-photo img{transform:scale(1.06);filter:saturate(1.06) contrast(1.02)}
@@ -579,8 +575,8 @@ body::after{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-e
   .menu-product:active,.feature-card:active{transform:translate3d(0,1px,-3px) scale(.994);box-shadow:0 10px 22px var(--shadow),inset 0 2px 5px var(--bevel-dark)}
 }
 
-/* Scroll-reveal espacial escalonado: entra desde Z con rotateX muy contenido. */
-.reveal-ready [data-reveal]{will-change:transform,opacity}
+/* Scroll-reveal: la versión final vive en MOVIMIENTO MÍNIMO V12. */
+.reveal-ready [data-reveal]{will-change:auto}
 .reveal-ready [data-reveal]:not(.is-visible){opacity:0;translate:none;transform:perspective(900px) translate3d(0,20px,-24px) rotateX(4.5deg) scale(.985)}
 .reveal-ready [data-reveal].is-visible{animation:reveal-up .58s cubic-bezier(.22,1,.36,1) var(--reveal-delay,0ms) backwards}
 @keyframes reveal-up{0%{opacity:0;transform:perspective(900px) translate3d(0,20px,-24px) rotateX(4.5deg) scale(.985)}55%{opacity:1}100%{opacity:1;transform:none}}
@@ -758,7 +754,6 @@ body::after{z-index:-1}
 /* will-change solo mientras corre la animación; menu-ui.js/menu.js lo limpian al terminar. */
 .reveal-ready [data-reveal]{will-change:auto}
 .restaurant-home-main,.restaurant-home-media{will-change:auto}
-.restaurant-home.hero-inview .restaurant-home-main,.restaurant-home.hero-inview .restaurant-home-media{will-change:transform}
 .menu-hero--editorial .menu-hero-media img{will-change:auto}
 
 /* Confirmación de agregado: el halo (box-shadow) pasa a un anillo con transform/opacity. */
@@ -788,3 +783,35 @@ body::before{background-attachment:scroll}
 /* Anclaje estable del header y de sus hijos flex: nada cambia de ancho durante el scroll. */
 .menu-top>.restaurant-brand,.restaurant-brand>.brand-copy,.search-wrap,.menu-tools,.categories{min-width:0}
 .menu-top .table-pill{flex:none}
+
+/* ===================== MOVIMIENTO MÍNIMO V12 ===================== */
+/* Regla única: solo se anima la aparición de platos y la respuesta al tocar un botón o producto. */
+
+/* Superficies que se repintan al hacer scroll: sin transiciones. */
+.menu-top,.menu-tools,.restaurant-subtitle,.menu-product,.feature-card,.image-frame img{transition:none!important}
+
+/* Portada estática: sin coreografía de entrada ni latidos. */
+.home-status,.home-title,.home-description,.home-meta,.home-notice,.restaurant-home-media{animation:none!important;opacity:1!important;transform:none!important}
+.home-status-dot::after{animation:none!important;opacity:0!important}
+
+/* Sin animaciones infinitas. */
+.step.current .step-dot,.offline-banner-dot{animation:none!important}
+
+/* Sin capas 3D persistentes ni elevación al pasar el cursor. */
+.restaurant-home,.restaurant-home-main,.restaurant-home-media,.menu-product,.feature-card{transform-style:flat;will-change:auto}
+.restaurant-home-main,.restaurant-home.hero-inview .restaurant-home-main{transform:none!important}
+.restaurant-home-media,.restaurant-home.hero-inview .restaurant-home-media{transform:none!important;will-change:auto!important}
+.menu-product:hover,.feature-card:hover{transform:none!important}
+.product-main:hover .product-photo img,.feature-open:hover .feature-photo img{transform:none!important;filter:none!important}
+
+/* Aparición de platos: breve, opaca y sin 3D. */
+.reveal-ready [data-reveal]{will-change:auto}
+.reveal-ready [data-reveal]:not(.is-visible){opacity:0;translate:none;transform:translate3d(0,10px,0)}
+.reveal-ready [data-reveal].is-visible{animation:reveal-plate .28s ease-out var(--reveal-delay,0ms) backwards}
+@keyframes reveal-plate{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}
+.reveal-ready .menu-product.filter-enter.is-visible{animation:filter-plate .3s ease-out var(--enter-delay,0ms) both}
+@keyframes filter-plate{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+
+/* Textura de fondo sin mezcla de capas en cada frame. */
+body::after{mix-blend-mode:normal}
+

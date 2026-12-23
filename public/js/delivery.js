@@ -407,11 +407,14 @@
  const catalog=root.querySelector('[data-delivery-catalog]');
  function animateVisibleCards(){
    if(reduced)return;
-   const visible=[...root.querySelectorAll('[data-product-card]')].filter(card=>!card.classList.contains('hidden'));
-   visible.slice(0,18).forEach((card,index)=>{
+   const visible=[...root.querySelectorAll('[data-product-card]')].filter(card=>!card.classList.contains('hidden')).slice(0,18);
+   if(!visible.length)return;
+   visible.forEach(card=>card.classList.remove('filter-enter'));
+   void visible[0].offsetWidth;
+   visible.forEach((card,index)=>{
      window.MenuUI?.revealNow(card);
-     card.style.setProperty('--enter-delay',`${Math.min(index,8)*44}ms`);
-     card.classList.remove('filter-enter');void card.offsetWidth;card.classList.add('filter-enter');
+     card.style.setProperty('--enter-delay',`${Math.min(index,4)*20}ms`);
+     card.classList.add('filter-enter');
    });
  }
  function applyFilters(animate=false){

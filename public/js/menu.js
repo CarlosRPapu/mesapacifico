@@ -29,7 +29,6 @@
  const catalogEyebrow=document.getElementById('catalogEyebrow');
  const catalogMeta=document.getElementById('catalogMeta');
  const emptyState=document.getElementById('emptyState');
- const menuTools=document.querySelector('.menu-tools');
  const cartBar=document.getElementById('cartBar');
  const toastEl=document.getElementById('menuToast');
  const orderNotes=document.getElementById('orderNotes');
@@ -256,8 +255,7 @@
    void visible[0].offsetWidth;
    visible.forEach((card,index)=>{
      window.MenuUI?.revealNow(card);
-     card.style.setProperty('--enter-delay',`${Math.min(index,8)*42}ms`);
-     card.style.willChange='transform, opacity';
+     card.style.setProperty('--enter-delay',`${Math.min(index,4)*20}ms`);
      card.classList.add('filter-enter');
    });
  }
@@ -503,20 +501,6 @@
  document.getElementById('showAllProducts')?.addEventListener('click',()=>{setCategory('all',{clearQuery:true});catalogSection?.scrollIntoView({behavior:reducedMotion?'auto':'smooth',block:'start'});});
  document.getElementById('resetFilters')?.addEventListener('click',()=>setCategory('all',{clearQuery:true}));
  document.querySelectorAll('.product-photo img, .feature-photo img, .dialog-hero img').forEach(img=>{img.addEventListener('error',()=>{img.style.display='none';});});
-
- // Da profundidad al bloque pegajoso al desplazarse sin medir el DOM en cada scroll.
- if(menuTools){
-   const sentinel=document.createElement('div');
-   sentinel.setAttribute('aria-hidden','true');
-   sentinel.style.cssText='height:0;margin:0;padding:0;border:0;pointer-events:none';
-   menuTools.parentNode?.insertBefore(sentinel,menuTools);
-   if('IntersectionObserver' in window){
-     new IntersectionObserver(entries=>{
-       const entry=entries[entries.length-1];
-       if(entry)menuTools.classList.toggle('is-stuck',!entry.isIntersecting);
-     },{rootMargin:'-69px 0px 0px 0px'}).observe(sentinel);
-   }
- }
 
  // Cerrar diálogos tocando fuera del contenido.
  [productDialog,cartDialog].forEach(dialog=>dialog?.addEventListener('click',e=>{if(e.target===dialog)closeDialog(dialog);}));
