@@ -24,7 +24,7 @@
     <header class="menu-top">
         <div class="restaurant-brand">
             @if($business->logo_path)
-                <img src="{{ asset('storage/'.$business->logo_path) }}" alt="Logo de {{ $business->name }}" decoding="async">
+                <img src="{{ asset('storage/'.$business->logo_path) }}" alt="Logo de {{ $business->name }}" width="42" height="42" decoding="async">
             @else
                 <div class="brand-fallback">{{ strtoupper(substr($business->name,0,1)) }}</div>
             @endif
@@ -114,7 +114,7 @@
                         <article class="menu-product combo-product" data-combo-card="{{ $combo->id }}">
                             <div class="product-main">
                                 <div class="product-photo image-frame">
-                                    @if($combo->image_path)<img src="{{ asset('storage/'.$combo->image_path) }}" alt="{{ $combo->name }}" loading="lazy" decoding="async">@endif
+                                    @if($combo->image_path)<img src="{{ asset('storage/'.$combo->image_path) }}" alt="{{ $combo->name }}" width="92" height="92" loading="lazy" decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($combo->name,0,1)) }}</span>
                                 </div>
                                 <div class="product-copy">
@@ -162,7 +162,7 @@
                         <article class="feature-card">
                             <button class="feature-open" type="button" data-open-product="{{ $p->id }}" aria-label="Ver {{ $p->name }}">
                                 <div class="feature-photo image-frame">
-                                    @if($p->image_path)<img src="{{ asset('storage/'.$p->image_path) }}" alt="{{ $p->name }}" loading="lazy" decoding="async">@endif
+                                    @if($p->image_path)<img src="{{ asset('storage/'.$p->image_path) }}" alt="{{ $p->name }}" width="400" height="300" @if(! $loop->first) loading="lazy" @endif decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($p->name,0,1)) }}</span>
                                 </div>
                                 <div class="feature-body">
@@ -205,7 +205,7 @@
                         <article class="menu-product" data-product-card data-category="{{ $category->id }}" data-category-name="{{ $category->name }}" data-search="{{ strtolower($p->name.' '.$p->description.' '.$category->name) }}">
                             <button class="product-main" type="button" data-open-product="{{ $p->id }}" aria-label="Ver {{ $p->name }}">
                                 <div class="product-photo image-frame">
-                                    @if($p->image_path)<img src="{{ asset('storage/'.$p->image_path) }}" alt="{{ $p->name }}" loading="lazy" decoding="async">@endif
+                                    @if($p->image_path)<img src="{{ asset('storage/'.$p->image_path) }}" alt="{{ $p->name }}" width="92" height="92" loading="lazy" decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($p->name,0,1)) }}</span>
                                 </div>
                                 <div class="product-copy">
@@ -249,7 +249,7 @@
 
 <dialog id="productDialog" class="client-dialog">
     <div class="dialog-hero image-frame">
-        <img id="dialogImage" alt="">
+        <img id="dialogImage" alt="" decoding="async">
         <span class="image-fallback dialog-fallback" aria-hidden="true">EP</span>
         <button id="closeProduct" class="dialog-close" type="button" aria-label="Cerrar">←</button>
     </div>

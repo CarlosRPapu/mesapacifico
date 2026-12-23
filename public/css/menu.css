@@ -758,3 +758,36 @@ body::after{z-index:-1}
 .alias-input{width:100%;min-height:44px;border:1px solid var(--m-line);background:#0b1513;color:var(--m-text);border-radius:14px;padding:10px 12px;font-size:16px;outline:none}
 .alias-input:focus{border-color:#39766c;box-shadow:0 0 0 3px rgba(14,136,125,.12)}
 @media(max-width:520px){.table-session-panel{flex-direction:column;align-items:stretch}.table-session-link{width:100%}}
+
+/* ===================== RENDIMIENTO DE SCROLL ===================== */
+/* Solo acelera y aísla capas: no cambia colores, tipografías, medidas, textos ni animaciones. */
+
+/* Barras fijas con backdrop-filter: cada una se aísla en su propia capa. */
+.menu-top,.menu-tools{isolation:isolate}
+.menu-top{contain:layout style}
+
+/* La barra de herramientas se mueve con transform (compuesto) en vez de animar "top" (layout). */
+.menu-tools{top:54px;transform:translate3d(0,14px,0);transition:transform .24s ease,box-shadow .22s ease,background-color .22s ease,border-color .22s ease}
+.top-compact .menu-tools{transform:translate3d(0,0,0)}
+
+/* will-change solo mientras corre la animación; menu-ui.js/menu.js lo limpian al terminar. */
+.reveal-ready [data-reveal]{will-change:auto}
+.restaurant-home-main,.restaurant-home-media{will-change:auto}
+.restaurant-home.hero-inview .restaurant-home-main,.restaurant-home.hero-inview .restaurant-home-media{will-change:transform}
+.menu-hero--editorial .menu-hero-media img{will-change:auto}
+
+/* Listas largas: el navegador omite el render de tarjetas fuera de pantalla sin tocar las visibles. */
+.product-list>.menu-product{content-visibility:auto;contain-intrinsic-size:auto 112px}
+
+/* Confirmación de agregado: el halo (box-shadow) pasa a un anillo con transform/opacity. */
+@keyframes add-confirm{0%{transform:scale(1)}40%{transform:scale(.84)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+.add-btn.is-added,.add-control.is-added .qty-bar{position:relative}
+.add-btn.is-added::after,.add-control.is-added .qty-bar::after{content:"";position:absolute;inset:-8px;border-radius:inherit;border:8px solid rgba(67,207,135,.1);pointer-events:none;will-change:transform,opacity;animation:add-ring .42s ease both}
+@keyframes add-ring{0%{opacity:0;transform:scale(.9)}40%{opacity:1;transform:scale(.9)}70%{opacity:0;transform:scale(1.02)}100%{opacity:0;transform:scale(1.02)}}
+
+/* Fundido del backdrop del diálogo por opacidad (compuesto) en vez de fondo (pintado). */
+@keyframes backdrop-in{from{opacity:0}to{opacity:1}}
+@keyframes backdrop-out{from{opacity:1}to{opacity:0}}
+
+/* will-change transitorio en animaciones cortas ya existentes. */
+.cart-bar.is-pulsing,.qty-value.is-bumped{will-change:transform}

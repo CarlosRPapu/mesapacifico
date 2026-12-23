@@ -16,7 +16,7 @@
     <header class="menu-top">
         <div class="restaurant-brand">
             @if($restaurant->business?->logo_path)
-                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}" decoding="async">
+                <img src="{{ asset('storage/'.$restaurant->business->logo_path) }}" alt="Logo de {{ $restaurant->business->name }}" width="42" height="42" decoding="async">
             @else
                 <div class="brand-fallback">{{ strtoupper(substr($restaurant->business?->name ?? 'R',0,1)) }}</div>
             @endif
@@ -85,7 +85,7 @@
                         <article class="menu-product" data-product-id="{{ $product->id }}" data-price="{{ (float)$product->price }}" style="grid-template-columns:minmax(0,1fr) auto">
                             <div class="product-main">
                                 <div class="product-photo image-frame">
-                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" loading="lazy" decoding="async">@endif
+                                    @if($product->image_path)<img src="{{ asset('storage/'.$product->image_path) }}" alt="{{ $product->name }}" width="92" height="92" @if(! $loop->first) loading="lazy" @endif decoding="async">@endif
                                     <span class="image-fallback" aria-hidden="true">{{ strtoupper(substr($product->name,0,1)) }}</span>
                                 </div>
                                 <div class="product-copy">

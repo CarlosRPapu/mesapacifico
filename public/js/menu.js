@@ -47,7 +47,7 @@
  try{cart=JSON.parse(localStorage.getItem(cartKey)||'[]');if(!Array.isArray(cart))cart=[];}catch{cart=[];}
  // Compatibilidad con carritos de versiones anteriores: ya no usamos notas por producto.
  cart=cart.map(({product_id,combo_id,name,price,image,quantity,promotion})=>({product_id:product_id??null,combo_id:combo_id??null,name,price:Number(price),image,quantity,promotion:promotion||null}));
- let selected=null,selectedQty=1,toastTimer=null,scrollTick=false;
+ let selected=null,selectedQty=1,toastTimer=null;
 
  const money=n=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(Number(n)||0);
  const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -249,11 +249,16 @@
 
  function animateVisibleCards(){
    if(reducedMotion)return;
-   const visible=productCards.filter(card=>!card.classList.contains('hidden'));
-   visible.slice(0,18).forEach((card,index)=>{
+   const visible=productCards.filter(card=>!card.classList.contains('hidden')).slice(0,18);
+   if(!visible.length)return;
+   // Una sola lectura de layout para reiniciar todas las animaciones.
+   visible.forEach(card=>card.classList.remove('filter-enter'));
+   void visible[0].offsetWidth;
+   visible.forEach((card,index)=>{
      window.MenuUI?.revealNow(card);
      card.style.setProperty('--enter-delay',`${Math.min(index,8)*42}ms`);
-     card.classList.remove('filter-enter');void card.offsetWidth;card.classList.add('filter-enter');
+     card.style.willChange='transform, opacity';
+     card.classList.add('filter-enter');
    });
  }
 
@@ -313,7 +318,7 @@
    const box=document.getElementById('cartItems');box.innerHTML='';
    cart.forEach((item,i)=>{
      const row=document.createElement('div');row.className='cart-item';
-     row.innerHTML=`<div class="cart-thumb">${item.image?`<img src="${escapeHtml(item.image)}" alt="">`:''}</div><div><strong>${escapeHtml(item.name)}</strong><div class="menu-price">${money(item.price)}</div></div><div class="cart-controls"><div class="qty"><button type="button" data-minus="${i}" aria-label="Quitar una unidad">−</button><strong>${item.quantity}</strong><button type="button" data-plus="${i}" aria-label="Agregar una unidad">+</button></div><button type="button" class="remove-item" data-remove="${i}">Quitar</button></div>`;
+     row.innerHTML=`<div class="cart-thumb">${item.image?`<img src="${escapeHtml(item.image)}" alt="" width="64" height="64" decoding="async">`:''}</div><div><strong>${escapeHtml(item.name)}</strong><div class="menu-price">${money(item.price)}</div></div><div class="cart-controls"><div class="qty"><button type="button" data-minus="${i}" aria-label="Quitar una unidad">−</button><strong>${item.quantity}</strong><button type="button" data-plus="${i}" aria-label="Agregar una unidad">+</button></div><button type="button" class="remove-item" data-remove="${i}">Quitar</button></div>`;
      box.appendChild(row);
    });
    box.querySelectorAll('[data-minus]').forEach(b=>b.onclick=()=>{const i=+b.dataset.minus;cart[i].quantity--;if(cart[i].quantity<1)cart.splice(i,1);persist();renderCartDialog();});
@@ -499,11 +504,19 @@
  document.getElementById('resetFilters')?.addEventListener('click',()=>setCategory('all',{clearQuery:true}));
  document.querySelectorAll('.product-photo img, .feature-photo img, .dialog-hero img').forEach(img=>{img.addEventListener('error',()=>{img.style.display='none';});});
 
- // Da profundidad al bloque pegajoso al desplazarse sin mover ni hacer saltar el contenido.
- window.addEventListener('scroll',()=>{
-   if(scrollTick)return;scrollTick=true;
-   requestAnimationFrame(()=>{menuTools?.classList.toggle('is-stuck',menuTools.getBoundingClientRect().top<=69&&window.scrollY>90);scrollTick=false;});
- },{passive:true});
+ // Da profundidad al bloque pegajoso al desplazarse sin medir el DOM en cada scroll.
+ if(menuTools){
+   const sentinel=document.createElement('div');
+   sentinel.setAttribute('aria-hidden','true');
+   sentinel.style.cssText='height:0;margin:0;padding:0;border:0;pointer-events:none';
+   menuTools.parentNode?.insertBefore(sentinel,menuTools);
+   if('IntersectionObserver' in window){
+     new IntersectionObserver(entries=>{
+       const entry=entries[entries.length-1];
+       if(entry)menuTools.classList.toggle('is-stuck',!entry.isIntersecting);
+     },{rootMargin:'-69px 0px 0px 0px'}).observe(sentinel);
+   }
+ }
 
  // Cerrar diálogos tocando fuera del contenido.
  [productDialog,cartDialog].forEach(dialog=>dialog?.addEventListener('click',e=>{if(e.target===dialog)closeDialog(dialog);}));

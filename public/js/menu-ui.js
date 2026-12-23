@@ -5,8 +5,18 @@
 
   function revealNow(el) {
     if (!el) return;
+    el.style.willChange = 'transform, opacity';
     el.classList.add('is-visible');
   }
+
+  const releaseLayer = event => {
+    const el = event.target;
+    if (!el?.style?.willChange) return;
+    if (el.getAnimations && el.getAnimations().some(anim => anim.playState === 'running')) return;
+    el.style.willChange = 'auto';
+  };
+  document.addEventListener('animationend', releaseLayer, { passive: true });
+  document.addEventListener('animationcancel', releaseLayer, { passive: true });
 
   window.MenuUI = Object.assign(window.MenuUI || {}, { revealNow });
 
@@ -46,33 +56,66 @@
   const hero = document.querySelector('[data-home-hero]');
   const scene = document.querySelector('.ambient-scene');
   let ticking = false;
+  let metricsDirty = true;
+  let heroMetrics = null;
+  let viewportHeight = window.innerHeight || 800;
+  let compactState = null;
+  let heroInView = null;
+  const sceneY = { '--scene-y-1': null, '--scene-y-2': null, '--scene-y-3': null };
+  const heroY = { '--hero-media-y': null, '--hero-copy-y': null };
+
+  // Única lectura de layout: al cargar y al redimensionar. El scroll usa la copia.
+  const refreshMetrics = () => {
+    viewportHeight = window.innerHeight || 800;
+    if (!hero) return;
+    const rect = hero.getBoundingClientRect();
+    heroMetrics = { top: rect.top + (window.scrollY || 0), height: rect.height };
+  };
+
+  const setVar = (el, store, name, value) => {
+    const rounded = Math.round(value);
+    if (store[name] === rounded) return;
+    store[name] = rounded;
+    el.style.setProperty(name, `${rounded}px`);
+  };
 
   const updateScroll = () => {
     ticking = false;
+    if (metricsDirty) {
+      metricsDirty = false;
+      refreshMetrics();
+    }
     const y = window.scrollY || 0;
-    const vh = window.innerHeight || 800;
 
     if (topbar) {
       const compact = y > 16;
-      topbar.classList.toggle('is-compact', compact);
-      rootEl.classList.toggle('top-compact', compact);
+      if (compact !== compactState) {
+        compactState = compact;
+        topbar.classList.toggle('is-compact', compact);
+        rootEl.classList.toggle('top-compact', compact);
+      }
     }
 
     if (reduce) return;
 
     if (scene) {
-      scene.style.setProperty('--scene-y-1', `${(-Math.min(190, y * 0.12)).toFixed(2)}px`);
-      scene.style.setProperty('--scene-y-2', `${(-Math.min(145, y * 0.08)).toFixed(2)}px`);
-      scene.style.setProperty('--scene-y-3', `${Math.min(105, y * 0.055).toFixed(2)}px`);
+      setVar(scene, sceneY, '--scene-y-1', -Math.min(190, y * 0.12));
+      setVar(scene, sceneY, '--scene-y-2', -Math.min(145, y * 0.08));
+      setVar(scene, sceneY, '--scene-y-3', Math.min(105, y * 0.055));
     }
 
-    if (!hero) return;
-    const rect = hero.getBoundingClientRect();
-    if (rect.bottom < -160 || rect.top > vh + 160) return;
+    if (!hero || !heroMetrics) return;
+    const rectTop = heroMetrics.top - y;
+    const visible = rectTop + heroMetrics.height > -160 && rectTop < viewportHeight + 160;
+    if (visible !== heroInView) {
+      heroInView = visible;
+      hero.classList.toggle('hero-inview', visible);
+    }
+    if (!visible) return;
 
-    const progress = Math.max(-1, Math.min(1, (rect.top + rect.height / 2 - vh / 2) / Math.max(vh, 1)));
-    hero.style.setProperty('--hero-media-y', `${(progress * -36).toFixed(2)}px`);
-    hero.style.setProperty('--hero-copy-y', `${(progress * -14).toFixed(2)}px`);
+    const progress = Math.max(-1, Math.min(1, (rectTop + heroMetrics.height / 2 - viewportHeight / 2) / Math.max(viewportHeight, 1)));
+    setVar(hero, heroY, '--hero-media-y', progress * -36);
+    setVar(hero, heroY, '--hero-copy-y', progress * -14);
   };
 
   const schedule = () => {
@@ -81,8 +124,15 @@
     requestAnimationFrame(updateScroll);
   };
 
+  const invalidateMetrics = () => {
+    metricsDirty = true;
+    schedule();
+  };
+
   window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('resize', invalidateMetrics, { passive: true });
+  window.addEventListener('load', invalidateMetrics);
+  document.fonts?.ready?.then(invalidateMetrics);
   updateScroll();
 
   if (reduce || !('IntersectionObserver' in window)) return;
@@ -93,7 +143,11 @@
   const groups = new Map();
   const vh = window.innerHeight || 800;
 
-  nodes.forEach(el => {
+  // Fase 1: solo lecturas de layout (sin escrituras intermedias).
+  const rects = nodes.map(el => el.getBoundingClientRect());
+
+  // Fase 2: escrituras, ya sin forzar reflow.
+  nodes.forEach((el, i) => {
     if (el.dataset.revealReady) return;
     el.dataset.revealReady = '1';
     el.setAttribute('data-reveal', '');
@@ -107,8 +161,9 @@
     const delay = isCategory ? Math.min(index, 8) * 30 : isStatic ? Math.min(index, 3) * 38 : (index % 6) * 64;
     el.style.setProperty('--reveal-delay', `${delay}ms`);
 
-    const rect = el.getBoundingClientRect();
+    const rect = rects[i];
     if (rect.top < vh * 0.94 && rect.bottom > -60) {
+      el.style.willChange = 'transform, opacity';
       el.classList.add('is-visible');
     }
   });
@@ -118,6 +173,7 @@
   const observer = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       if (!entry.isIntersecting) return;
+      entry.target.style.willChange = 'transform, opacity';
       entry.target.classList.add('is-visible');
       observer.unobserve(entry.target);
     });
