@@ -193,7 +193,7 @@
       entry.target.classList.add('is-visible');
       observer.unobserve(entry.target);
     });
-  }, { rootMargin: '0px 0px -10% 0px', threshold: 0.01 });
+  }, { rootMargin: '0px 0px 10% 0px', threshold: 0.01 });
 
   nodes.forEach(el => {
     if (!el.classList.contains('is-visible')) observer.observe(el);
