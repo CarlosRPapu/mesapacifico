@@ -59,14 +59,19 @@
   let metricsDirty = true;
   let heroMetrics = null;
   let viewportHeight = window.innerHeight || 800;
+  let viewportWidth = window.innerWidth || 0;
+  let pendingViewport = false;
   let compactState = null;
   let heroInView = null;
+  let lastParallaxY = null;
+  const PARALLAX_STEP = 4;
   const sceneY = { '--scene-y-1': null, '--scene-y-2': null, '--scene-y-3': null };
   const heroY = { '--hero-media-y': null, '--hero-copy-y': null };
 
   // Única lectura de layout: al cargar y al redimensionar. El scroll usa la copia.
   const refreshMetrics = () => {
     viewportHeight = window.innerHeight || 800;
+    lastParallaxY = null;
     if (!hero) return;
     const rect = hero.getBoundingClientRect();
     heroMetrics = { top: rect.top + (window.scrollY || 0), height: rect.height };
@@ -81,6 +86,11 @@
 
   const updateScroll = () => {
     ticking = false;
+    // La barra de Chrome solo cambia el alto: se actualiza sin volver a medir layout.
+    if (pendingViewport) {
+      pendingViewport = false;
+      viewportHeight = window.innerHeight || 800;
+    }
     if (metricsDirty) {
       metricsDirty = false;
       refreshMetrics();
@@ -88,20 +98,24 @@
     const y = window.scrollY || 0;
 
     if (topbar) {
-      const compact = y > 16;
+      // Histéresis: evita que el estado compacto parpadee alrededor del umbral.
+      const compact = compactState ? y > 8 : y > 24;
       if (compact !== compactState) {
         compactState = compact;
         topbar.classList.toggle('is-compact', compact);
-        rootEl.classList.toggle('top-compact', compact);
       }
     }
 
     if (reduce) return;
 
-    if (scene) {
-      setVar(scene, sceneY, '--scene-y-1', -Math.min(190, y * 0.12));
-      setVar(scene, sceneY, '--scene-y-2', -Math.min(145, y * 0.08));
-      setVar(scene, sceneY, '--scene-y-3', Math.min(105, y * 0.055));
+    const parallaxDue = lastParallaxY === null || Math.abs(y - lastParallaxY) >= PARALLAX_STEP;
+    if (parallaxDue) {
+      lastParallaxY = y;
+      if (scene) {
+        setVar(scene, sceneY, '--scene-y-1', -Math.min(190, y * 0.12));
+        setVar(scene, sceneY, '--scene-y-2', -Math.min(145, y * 0.08));
+        setVar(scene, sceneY, '--scene-y-3', Math.min(105, y * 0.055));
+      }
     }
 
     if (!hero || !heroMetrics) return;
@@ -111,7 +125,7 @@
       heroInView = visible;
       hero.classList.toggle('hero-inview', visible);
     }
-    if (!visible) return;
+    if (!visible || !parallaxDue) return;
 
     const progress = Math.max(-1, Math.min(1, (rectTop + heroMetrics.height / 2 - viewportHeight / 2) / Math.max(viewportHeight, 1)));
     setVar(hero, heroY, '--hero-media-y', progress * -36);
@@ -129,8 +143,19 @@
     schedule();
   };
 
+  // Al mostrarse/ocultarse la barra de Chrome solo cambia la altura: no se remide el hero.
+  const onResize = () => {
+    pendingViewport = true;
+    const width = window.innerWidth || 0;
+    if (width !== viewportWidth) {
+      viewportWidth = width;
+      metricsDirty = true;
+    }
+    schedule();
+  };
+
   window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', invalidateMetrics, { passive: true });
+  window.addEventListener('resize', onResize, { passive: true });
   window.addEventListener('load', invalidateMetrics);
   document.fonts?.ready?.then(invalidateMetrics);
   updateScroll();
