@@ -54,7 +54,6 @@
 
   const topbar = document.querySelector('.menu-top');
   const hero = document.querySelector('[data-home-hero]');
-  const scene = document.querySelector('.ambient-scene');
   let ticking = false;
   let metricsDirty = true;
   let heroMetrics = null;
@@ -65,7 +64,6 @@
   let heroInView = null;
   let lastParallaxY = null;
   const PARALLAX_STEP = 4;
-  const sceneY = { '--scene-y-1': null, '--scene-y-2': null, '--scene-y-3': null };
   const heroY = { '--hero-media-y': null, '--hero-copy-y': null };
 
   // Única lectura de layout: al cargar y al redimensionar. El scroll usa la copia.
@@ -109,14 +107,7 @@
     if (reduce) return;
 
     const parallaxDue = lastParallaxY === null || Math.abs(y - lastParallaxY) >= PARALLAX_STEP;
-    if (parallaxDue) {
-      lastParallaxY = y;
-      if (scene) {
-        setVar(scene, sceneY, '--scene-y-1', -Math.min(190, y * 0.12));
-        setVar(scene, sceneY, '--scene-y-2', -Math.min(145, y * 0.08));
-        setVar(scene, sceneY, '--scene-y-3', Math.min(105, y * 0.055));
-      }
-    }
+    if (parallaxDue) lastParallaxY = y;
 
     if (!hero || !heroMetrics) return;
     const rectTop = heroMetrics.top - y;

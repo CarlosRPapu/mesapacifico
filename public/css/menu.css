@@ -386,7 +386,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 /* Cabecera editorial unificada: un solo bloque, sin tarjetas duplicadas. */
 .restaurant-home{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:0;overflow:hidden;isolation:isolate;border-radius:28px;border:1px solid var(--border);background:linear-gradient(135deg,var(--hero-bg) 0%,var(--hero-bg-2) 100%);box-shadow:0 24px 58px var(--shadow),inset 0 1px 0 var(--bevel-light),inset 0 -1px 0 var(--bevel-dark)}
-.restaurant-home-halo{position:absolute;z-index:0;top:-34%;right:-8%;width:min(520px,82vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--halo) 0%,var(--halo-2) 36%,transparent 72%);pointer-events:none;filter:blur(2px);animation:home-halo 7s ease-in-out infinite alternate}
+.restaurant-home-halo{position:absolute;z-index:0;top:-34%;right:-8%;width:min(520px,82vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--halo) 0%,var(--halo-2) 36%,transparent 72%);pointer-events:none;filter:blur(2px);opacity:.72}
 .restaurant-home-main{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:clamp(20px,3.8vw,38px)}
 .home-status{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:7px 12px;border-radius:999px;border:1px solid var(--border-strong);background:var(--accent-soft);color:var(--text-soft);font-size:.72rem;font-weight:800;letter-spacing:.035em;box-shadow:inset 0 1px 0 var(--bevel-light),0 5px 12px var(--shadow);animation:home-rise .42s cubic-bezier(.22,1,.36,1) both;animation-delay:.03s}
 .home-status.is-paused{border-color:var(--border);background:var(--accent-2-soft)}
@@ -410,7 +410,7 @@ a.home-delivery-pill:active{transform:translateY(1px);box-shadow:inset 0 2px 5px
 
 @keyframes home-rise{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 @keyframes home-media-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.985)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
-@keyframes home-halo{from{opacity:.55;transform:translate3d(0,0,0) scale(.96)}to{opacity:.9;transform:translate3d(-14px,10px,0) scale(1.05)}}
+
 @keyframes status-ring{0%{transform:scale(1);opacity:.45}70%,100%{transform:scale(2.5);opacity:0}}
 
 .menu-tools{background:linear-gradient(180deg,var(--bg-main) 76%,transparent)}
@@ -607,20 +607,20 @@ body::after{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-e
 body::before{z-index:-3}
 body::after{z-index:-1}
 .ambient-scene{position:fixed;inset:0;z-index:-2;overflow:hidden;pointer-events:none;perspective:900px;transform-style:preserve-3d;contain:strict;opacity:.92}
-.ambient-scene::before{content:"";position:absolute;inset:-12% -8%;pointer-events:none;background:radial-gradient(46% 40% at 50% -2%,var(--halo) 0%,transparent 72%),conic-gradient(from 198deg at 68% 0%,transparent 0deg,var(--halo-2) 14deg,transparent 34deg,var(--halo) 56deg,transparent 84deg);filter:blur(24px);opacity:.5;transform:translate3d(0,var(--scene-y-1,0px),0)}
-.ambient-scene>*{position:absolute;pointer-events:none;will-change:transform}
+.ambient-scene::before{content:"";position:absolute;inset:-12% -8%;pointer-events:none;background:radial-gradient(46% 40% at 50% -2%,var(--halo) 0%,transparent 72%),conic-gradient(from 198deg at 68% 0%,transparent 0deg,var(--halo-2) 14deg,transparent 34deg,var(--halo) 56deg,transparent 84deg);filter:blur(24px);opacity:.5;transform:translate3d(0,0px,0)}
+.ambient-scene>*{position:absolute;pointer-events:none}
 .ambient-beam{top:-18%;width:34vw;height:78vh;min-width:240px;background:linear-gradient(180deg,var(--halo) 0%,var(--halo-2) 34%,transparent 78%);filter:blur(22px);transform-origin:top center;opacity:.42}
-.ambient-beam-a{left:7%;transform:translate3d(0,var(--scene-y-1,0px),-140px) rotate(18deg) skewX(-8deg)}
-.ambient-beam-b{right:4%;transform:translate3d(0,var(--scene-y-2,0px),-180px) rotate(-22deg) skewX(10deg);opacity:.34}
+.ambient-beam-a{left:7%;transform:translate3d(0,0px,-140px) rotate(18deg) skewX(-8deg)}
+.ambient-beam-b{right:4%;transform:translate3d(0,0px,-180px) rotate(-22deg) skewX(10deg);opacity:.34}
 .ambient-glow{border-radius:50%;filter:blur(10px)}
-.ambient-glow-a{width:min(64vw,720px);aspect-ratio:1;right:-14%;top:-20%;background:radial-gradient(circle,var(--mesh-1) 0%,var(--mesh-2) 34%,transparent 68%);transform:translate3d(0,var(--scene-y-1,0px),-120px) scale(1.05)}
-.ambient-glow-b{width:min(58vw,640px);aspect-ratio:1;left:-18%;bottom:-22%;background:radial-gradient(circle,var(--mesh-2) 0%,var(--mesh-3) 38%,transparent 70%);transform:translate3d(0,var(--scene-y-2,0px),-160px)}
+.ambient-glow-a{width:min(64vw,720px);aspect-ratio:1;right:-14%;top:-20%;background:radial-gradient(circle,var(--mesh-1) 0%,var(--mesh-2) 34%,transparent 68%);transform:translate3d(0,0px,-120px) scale(1.05)}
+.ambient-glow-b{width:min(58vw,640px);aspect-ratio:1;left:-18%;bottom:-22%;background:radial-gradient(circle,var(--mesh-2) 0%,var(--mesh-3) 38%,transparent 70%);transform:translate3d(0,0px,-160px)}
 .ambient-ring{aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,transparent 0 35%,var(--halo) 35.8%,transparent 37%,transparent 46%,var(--halo-2) 46.8%,transparent 48%,transparent 58%,var(--accent-soft) 58.8%,transparent 60%,transparent 68%,var(--halo-2) 68.8%,transparent 70%);filter:blur(.6px);opacity:.58;-webkit-mask-image:radial-gradient(circle,#000 24%,rgba(0,0,0,.55) 58%,transparent 86%);mask-image:radial-gradient(circle,#000 24%,rgba(0,0,0,.55) 58%,transparent 86%)}
-.ambient-ring-a{width:min(46vw,520px);right:-8%;top:-12%;transform:translate3d(0,var(--scene-y-1,0px),-80px) rotateX(58deg) rotateY(-10deg) rotateZ(16deg)}
-.ambient-ring-b{width:min(40vw,460px);left:-10%;top:38%;transform:translate3d(0,var(--scene-y-2,0px),-110px) rotateX(62deg) rotateY(12deg) rotateZ(-22deg);opacity:.42}
+.ambient-ring-a{width:min(46vw,520px);right:-8%;top:-12%;transform:translate3d(0,0px,-80px) rotateX(58deg) rotateY(-10deg) rotateZ(16deg)}
+.ambient-ring-b{width:min(40vw,460px);left:-10%;top:38%;transform:translate3d(0,0px,-110px) rotateX(62deg) rotateY(12deg) rotateZ(-22deg);opacity:.42}
 .ambient-plane{width:130%;height:42%;left:-15%;border:1px solid var(--border);border-radius:32px;background:linear-gradient(115deg,transparent 8%,var(--accent-soft) 28%,transparent 52%,var(--halo-2) 74%,transparent 94%);box-shadow:0 0 90px var(--halo-2),inset 0 1px 0 var(--bevel-light);filter:blur(.4px);opacity:.36;transform-origin:center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 18%,#000 82%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 18%,#000 82%,transparent 100%)}
-.ambient-plane-a{top:22%;transform:translate3d(0,var(--scene-y-3,0px),-200px) rotateX(68deg) rotateZ(-10deg)}
-.ambient-plane-b{top:58%;transform:translate3d(0,var(--scene-y-3,0px),-260px) rotateX(72deg) rotateZ(8deg);opacity:.26}
+.ambient-plane-a{top:22%;transform:translate3d(0,0px,-200px) rotateX(68deg) rotateZ(-10deg)}
+.ambient-plane-b{top:58%;transform:translate3d(0,0px,-260px) rotateX(72deg) rotateZ(8deg);opacity:.26}
 
 /* Entrada visible del Hero disparada tras el primer frame. */
 .home-status,.home-title,.home-description,.home-meta,.home-notice,.restaurant-home-media{animation:none}
@@ -676,27 +676,17 @@ body::after{z-index:-1}
 .menu-product.filter-enter,.reveal-ready .menu-product.filter-enter.is-visible{animation:filter-enter .82s cubic-bezier(.22,1,.36,1) var(--enter-delay,0ms) both}
 @keyframes filter-enter{0%{opacity:0;transform:perspective(1100px) translate3d(0,30px,-38px) rotateX(6.5deg) scale(.965)}58%{opacity:1}100%{opacity:1;transform:none}}
 
-/* Fondo 3D: más presencia y ciclos lentos de respiración/deriva, con respuesta al scroll. */
+/* Fondo 3D estático: se conservan materiales, colores y opacidades, sin movimiento continuo. */
 .ambient-scene{opacity:1}
-.ambient-scene::before{opacity:.62;animation:scene-breath 24s ease-in-out infinite alternate}
-.ambient-beam-a{opacity:.56;animation:beam-sway-a 21s ease-in-out infinite alternate}
-.ambient-beam-b{opacity:.46;animation:beam-sway-b 25s ease-in-out infinite alternate}
-.ambient-glow-a{animation:ambient-float-a 19s ease-in-out infinite alternate}
-.ambient-glow-b{animation:ambient-float-b 23s ease-in-out infinite alternate}
-.ambient-ring-a{opacity:.72;animation:ring-breathe-a 18s ease-in-out infinite alternate}
-.ambient-ring-b{opacity:.54;animation:ring-breathe-b 22s ease-in-out infinite alternate}
-.ambient-plane-a{opacity:.48;animation:plane-drift-a 20s ease-in-out infinite alternate}
-.ambient-plane-b{opacity:.36;animation:plane-drift-b 26s ease-in-out infinite alternate}
-
-@keyframes scene-breath{0%{opacity:.48;scale:.985}100%{opacity:.68;scale:1.025}}
-@keyframes beam-sway-a{0%{rotate:-1.6deg;opacity:.46}100%{rotate:1.8deg;opacity:.66}}
-@keyframes beam-sway-b{0%{rotate:1.5deg;opacity:.34}100%{rotate:-1.8deg;opacity:.54}}
-@keyframes ambient-float-a{0%{translate:0 0;scale:1;opacity:.82}100%{translate:-14px 16px;scale:1.08;opacity:1}}
-@keyframes ambient-float-b{0%{translate:0 0;scale:1.03;opacity:.72}100%{translate:16px -14px;scale:1;opacity:.94}}
-@keyframes ring-breathe-a{0%{translate:0 0;scale:1;opacity:.58}100%{translate:-10px 12px;scale:1.065;opacity:.78}}
-@keyframes ring-breathe-b{0%{translate:0 0;scale:1.02;opacity:.42}100%{translate:12px -10px;scale:.985;opacity:.62}}
-@keyframes plane-drift-a{0%{translate:0 -10px;opacity:.38}100%{translate:0 14px;opacity:.54}}
-@keyframes plane-drift-b{0%{translate:0 8px;opacity:.28}100%{translate:0 -12px;opacity:.44}}
+.ambient-scene::before{opacity:.62}
+.ambient-beam-a{opacity:.56}
+.ambient-beam-b{opacity:.46}
+.ambient-glow-a{opacity:.82}
+.ambient-glow-b{opacity:.72}
+.ambient-ring-a{opacity:.72}
+.ambient-ring-b{opacity:.54}
+.ambient-plane-a{opacity:.48}
+.ambient-plane-b{opacity:.36}
 
 @media(max-width:599px){
   .restaurant-home-media.is-clean-crop{background-size:300% auto;background-position:100% 78%}
@@ -798,10 +788,6 @@ html{overscroll-behavior-y:contain}
 /* Es un elemento fixed que ya cubre el viewport: el fondo queda idéntico sin el repintado por frame
    que provoca background-attachment:fixed en Chrome móvil. */
 body::before{background-attachment:scroll}
-
-/* Los planos del fondo animan transform/opacity de forma infinita: el navegador ya los compone
-   al vuelo, sin dejar will-change fijo en capas grandes. */
-.ambient-scene>*{will-change:auto}
 
 /* Anclaje estable del header y de sus hijos flex: nada cambia de ancho durante el scroll. */
 .menu-top>.restaurant-brand,.restaurant-brand>.brand-copy,.search-wrap,.menu-tools,.categories{min-width:0}
