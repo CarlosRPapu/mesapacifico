@@ -15,18 +15,21 @@
 @php($cs=old('form_id')==='cancelStatus')
 @php($canViewMoney=auth()->user()->canViewFinance())
 @php($canEditOrder=in_array(auth()->user()->role,['owner','cashier','waiter'],true) && $order->status!=='cancelled')
+@php($isCashPayment=$order->payment_method === \App\Services\PaymentMethodsService::EFECTIVO)
 
-<div class="topbar">
-    <div>
+<header class="topbar order-detail-topbar">
+    <div class="order-heading">
         <div class="eyebrow">Pedido</div>
-        <h1 class="page-title">{{ $order->order_number }}</h1>
-        <div class="small muted">{{ $order->order_type==='delivery' ? 'Domicilio' : 'Mesa' }} · {{ $order->created_at->format('d/m/Y g:i a') }}@if($canViewMoney) · Pago: {{ $paymentLabels[strtolower((string)$order->payment_status)] ?? $order->payment_status }}@endif</div>
+        <div class="order-head-row">
+            <h1 class="page-title">{{ $order->order_number }}</h1>
+            <span class="badge {{ $display }}">{{ $labels[$display] ?? ucfirst($display) }}</span>
+        </div>
+        <div class="small muted order-meta">{{ $order->order_type==='delivery' ? 'Domicilio' : 'Mesa' }} · {{ $order->created_at->format('d/m/Y g:i a') }}@if($canViewMoney) · Pago: {{ $paymentLabels[strtolower((string)$order->payment_status)] ?? $order->payment_status }}@endif</div>
     </div>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span class="badge {{ $display }}">{{ $labels[$display] ?? ucfirst($display) }}</span>
-        <a class="btn btn-secondary" href="{{ route('restaurant.operations.orders') }}">← Volver a pedidos</a>
+    <div class="order-head-actions">
+        <a class="btn btn-secondary order-back-btn" href="{{ route('restaurant.operations.orders') }}">← Volver a pedidos</a>
     </div>
-</div>
+</header>
 
 @if(session('ok'))
     <div class="card"><strong style="color:#7fd1a0">{{ session('ok') }}</strong></div>
@@ -34,20 +37,13 @@
 @endif
 
 {{-- BLOQUE 1: Cabecera y acción rápida --}}
-<div class="card">
-    <div class="inline" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-        <div>
+<div class="card order-action-card">
+    <div class="order-action-head">
+        <div class="order-action-summary">
             <h2 class="section-title" style="margin:0">Siguiente paso</h2>
             <div class="small muted">@if($canViewMoney)Total ${{ number_format((float)$order->total,0,',','.') }} · Pago {{ $paymentLabels[strtolower((string)$order->payment_status)] ?? $order->payment_status }}@else Pedido {{ $order->order_type==='delivery' ? 'a domicilio' : 'de mesa' }}@endif</div>
         </div>
-        <div class="inline" style="gap:8px;flex-wrap:wrap">
-            @if($primaryStatus)
-                <form method="post" action="{{ route('restaurant.operations.orders.status',$order->id) }}">
-                    @csrf @method('PATCH')
-                    <input type="hidden" name="status" value="{{ $primaryStatus }}">
-                    <button class="btn btn-primary">{{ $actionLabels[$primaryStatus] ?? ucfirst($primaryStatus) }}</button>
-                </form>
-            @endif
+        <div class="order-action-buttons">
             @foreach($otherStatuses as $status)
                 <form method="post" action="{{ route('restaurant.operations.orders.status',$order->id) }}">
                     @csrf @method('PATCH')
@@ -55,6 +51,13 @@
                     <button class="btn btn-secondary">{{ $actionLabels[$status] ?? ucfirst($status) }}</button>
                 </form>
             @endforeach
+            @if($primaryStatus)
+                <form method="post" action="{{ route('restaurant.operations.orders.status',$order->id) }}" class="order-primary-form">
+                    @csrf @method('PATCH')
+                    <input type="hidden" name="status" value="{{ $primaryStatus }}">
+                    <button class="btn btn-primary">{{ $actionLabels[$primaryStatus] ?? ucfirst($primaryStatus) }}</button>
+                </form>
+            @endif
             @if(!$primaryStatus && !$canValidatePayment && !$canCancel)
                 <span class="small muted">No hay acciones disponibles para tu rol.</span>
             @endif
@@ -65,62 +68,66 @@
         <div class="divider"></div>
         @php($proofPath = trim((string) $order->payment_proof_path))
         @php($proofUrl = $proofPath !== '' ? route('restaurant.operations.orders.proof', $order->id) : null)
-        <div class="inline" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-            <div>
+        <div class="order-payment-head">
+            <div class="order-payment-copy">
                 <strong>Validación de pago</strong>
                 <div class="small muted">El pago está pendiente. Al aprobarlo, el pedido pasa a preparación.</div>
             </div>
-            <div class="inline" style="gap:8px;flex-wrap:wrap">
+            <div class="order-payment-actions">
                 <form method="post" action="{{ route('restaurant.operations.orders.payment',$order->id) }}">
                     @csrf @method('PATCH')
                     <input type="hidden" name="form_id" value="payment">
                     <input type="hidden" name="decision" value="approve">
                     <button class="btn btn-primary">Aprobar pago</button>
                 </form>
-                <details class="action-details">
-                    <summary class="btn btn-danger">Rechazar comprobante</summary>
-                    <form method="post" action="{{ route('restaurant.operations.orders.payment',$order->id) }}" class="form-grid" novalidate>
-                        @csrf @method('PATCH')
-                        <input type="hidden" name="form_id" value="payment">
-                        <input type="hidden" name="decision" value="reject">
-                        <label>
-                            <span class="label">Motivo (opcional)</span>
-                            <input class="input @if($pay && $errors->has('note')) is-invalid @endif" name="note" maxlength="120" value="{{ $pay ? old('note') : '' }}" placeholder="Ej. No se ve claro o monto incompleto" @if($pay && $errors->has('note')) aria-describedby="payment-note-error" @endif>
-                            @includeWhen($pay, 'partials.field-error', ['field' => 'note', 'id' => 'payment-note-error'])
-                        </label>
-                        @if($pay && $errors->has('decision'))<div class="field-error" role="alert">{{ $errors->first('decision') }}</div>@endif
-                        <button class="btn btn-danger">Rechazar comprobante</button>
-                    </form>
-                </details>
+                @if(!$isCashPayment)
+                    <details class="action-details">
+                        <summary class="btn btn-danger">Rechazar comprobante</summary>
+                        <form method="post" action="{{ route('restaurant.operations.orders.payment',$order->id) }}" class="form-grid" novalidate>
+                            @csrf @method('PATCH')
+                            <input type="hidden" name="form_id" value="payment">
+                            <input type="hidden" name="decision" value="reject">
+                            <label>
+                                <span class="label">Motivo (opcional)</span>
+                                <input class="input @if($pay && $errors->has('note')) is-invalid @endif" name="note" maxlength="120" value="{{ $pay ? old('note') : '' }}" placeholder="Ej. No se ve claro o monto incompleto" @if($pay && $errors->has('note')) aria-describedby="payment-note-error" @endif>
+                                @includeWhen($pay, 'partials.field-error', ['field' => 'note', 'id' => 'payment-note-error'])
+                            </label>
+                            @if($pay && $errors->has('decision'))<div class="field-error" role="alert">{{ $errors->first('decision') }}</div>@endif
+                            <button class="btn btn-danger">Rechazar comprobante</button>
+                        </form>
+                    </details>
+                @endif
             </div>
         </div>
 
-        <div class="spacer"></div>
-
         @if($proofPath !== '')
-            <div class="list-item" style="align-items:flex-start">
-                <div>
-                    <strong>Comprobante recibido</strong>
-                    <div class="small muted">{{ $order->payment_proof_name ?: 'Comprobante de transferencia' }}</div>
-                    @if(preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $proofPath) === 1)
-                        <a href="{{ $proofUrl }}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px">
-                            <img src="{{ $proofUrl }}" alt="Comprobante de pago" style="max-width:240px;max-height:280px;border-radius:12px;border:1px solid #29443d;object-fit:contain">
-                        </a>
-                    @endif
-                    <div style="margin-top:8px">
-                        <a class="btn btn-secondary" href="{{ $proofUrl }}" target="_blank" rel="noopener">Ver comprobante</a>
+            <div class="order-proof">
+                <div class="list-item" style="align-items:flex-start">
+                    <div>
+                        <strong>Comprobante recibido</strong>
+                        <div class="small muted">{{ $order->payment_proof_name ?: 'Comprobante de transferencia' }}</div>
+                        @if(preg_match('/\.(jpg|jpeg|png|webp|gif)$/i', $proofPath) === 1)
+                            <a href="{{ $proofUrl }}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px">
+                                <img src="{{ $proofUrl }}" alt="Comprobante de pago" style="max-width:240px;max-height:280px;border-radius:12px;border:1px solid #29443d;object-fit:contain">
+                            </a>
+                        @endif
+                        <div style="margin-top:8px">
+                            <a class="btn btn-secondary" href="{{ $proofUrl }}" target="_blank" rel="noopener">Ver comprobante</a>
+                        </div>
                     </div>
                 </div>
             </div>
-        @else
-            <div class="small muted">Este pedido aún no tiene comprobante adjunto. Puedes aprobar el pago si ya lo verificaste.</div>
+        @elseif(!$isCashPayment)
+            <div class="order-proof">
+                <div class="small muted">Este pedido aún no tiene comprobante adjunto. Puedes aprobar el pago si ya lo verificaste.</div>
+            </div>
         @endif
     @endif
 
     @if($canCancel)
         <div class="divider"></div>
-        <details class="action-details">
-            <summary class="btn btn-danger">Cancelar pedido</summary>
+        <details class="action-details order-cancel-details">
+            <summary class="btn order-cancel-toggle">Cancelar pedido</summary>
             <form method="post" action="{{ route('restaurant.operations.orders.status',$order->id) }}" class="form-grid" novalidate>
                 @csrf @method('PATCH')
                 <input type="hidden" name="form_id" value="cancelStatus">
@@ -145,10 +152,10 @@
     @endif
 </div>
 
-    @if($canEditOrder)
+@if($canEditOrder)
 <div class="spacer"></div>
-<details class="card" @if($errors->any()) open @endif>
-    <summary style="cursor:pointer;font-weight:800">Editar pedido / corregir datos</summary>
+<details class="card order-edit-details" @if($errors->any()) open @endif>
+    <summary>Editar pedido / corregir datos</summary>
     <form method="post" action="{{ route('restaurant.operations.orders.update_details',$order->id) }}" class="form-grid" style="margin-top:12px" novalidate>
         @csrf @method('PATCH')
         @if($errors->any())

@@ -111,3 +111,77 @@ html{scroll-behavior:smooth}button,a,input,textarea,select{-webkit-tap-highlight
 .photo-upload{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .photo-actions{display:flex;justify-content:space-between;gap:9px;align-items:center;margin-top:14px;flex-wrap:wrap}
 @media(max-width:480px){.media-frame.photo-thumb{width:68px}}
+
+/* ---- Panel: detalle de pedido y gestión de menú ---- */
+/* Cabecera del detalle: código + badge a la izquierda, volver a la derecha en PC. */
+.order-detail-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.order-heading{min-width:0;flex:1 1 auto}
+.order-head-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.order-head-row .badge{flex-shrink:0}
+.order-meta{min-width:0}
+.order-head-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.order-back-btn{min-height:44px;padding:0 16px;white-space:nowrap;flex-shrink:0}
+
+/* Tarjeta de acciones del pedido: resumen + CTA principal, pago y cancelación en capas. */
+.order-action-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.order-action-summary{min-width:0;flex:1 1 240px}
+.order-action-buttons{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;min-width:0}
+.order-action-buttons form{margin:0}
+.order-action-buttons .btn{min-height:44px;padding:0 16px;white-space:nowrap;flex-shrink:0}
+.order-payment-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.order-payment-copy{min-width:0;flex:1 1 240px}
+.order-payment-actions{display:flex;align-items:flex-start;justify-content:flex-end;gap:10px;flex-wrap:wrap;min-width:0}
+.order-payment-actions form{margin:0}
+.order-payment-actions .btn{min-height:44px;padding:0 16px;white-space:nowrap;flex-shrink:0}
+.order-payment-actions .action-details{min-width:0}
+.order-payment-actions .action-details>form{margin-top:10px;width:280px;max-width:100%}
+.order-proof{margin-top:14px}
+.order-proof .list-item{min-width:0}
+.order-cancel-details>summary{list-style:none}
+.order-cancel-details>form{margin-top:10px}
+.btn.order-cancel-toggle{background:transparent;border:1px solid var(--line);color:#ffb4b7;font-weight:700;white-space:nowrap;flex-shrink:0}
+.btn.order-cancel-toggle:hover{border-color:#673235;background:rgba(59,28,30,.35)}
+.order-edit-details>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:800}
+
+/* Gestión de menú: header con acciones agrupadas y barra de categorías conectada. */
+.menu-topbar{align-items:flex-start}
+.menu-topbar-heading{min-width:0;flex:1 1 260px}
+.menu-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+.menu-actions form{margin:0;display:flex}
+.menu-actions .btn{min-height:44px;padding:0 16px;font-size:.82rem;white-space:nowrap;flex-shrink:0}
+.menu-category-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:12px}
+.menu-cat-form{display:flex;flex-direction:column;gap:4px;width:100%;max-width:440px;min-width:0}
+.menu-cat-group{display:flex;align-items:stretch;width:100%;min-width:0}
+.menu-cat-group .input{min-height:44px;height:44px;padding:0 14px;border-radius:14px 0 0 14px;min-width:0;flex:1 1 auto;position:relative;z-index:1}
+.menu-cat-group .input:focus{z-index:2}
+.menu-cat-group .btn{min-height:44px;height:44px;padding:0 16px;border-radius:0 14px 14px 0;margin-left:-1px;white-space:nowrap;flex-shrink:0}
+.menu-categories{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;padding:2px 0 6px;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.menu-categories::-webkit-scrollbar{display:none}
+.menu-categories .tab{flex:0 0 auto;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;white-space:nowrap}
+
+@media(max-width:639px){
+ .order-detail-topbar{flex-direction:column;align-items:stretch;gap:10px}
+ .order-head-actions{width:100%}
+ .order-back-btn{width:100%}
+ .order-action-head{flex-direction:column;align-items:stretch;gap:12px}
+ .order-action-buttons{display:grid;grid-template-columns:1fr;gap:10px;justify-content:stretch;width:100%}
+ .order-action-buttons form{display:flex;width:100%}
+ .order-action-buttons .btn{width:100%}
+ .order-primary-form{order:-1}
+ .order-payment-head{flex-direction:column;align-items:stretch;gap:12px}
+ .order-payment-actions{display:grid;grid-template-columns:1fr;gap:10px;justify-content:stretch;width:100%}
+ .order-payment-actions>form,.order-payment-actions>.action-details{width:100%}
+ .order-payment-actions>.action-details>summary{width:100%}
+ .order-payment-actions .btn{width:100%}
+ .order-payment-actions .action-details>form{width:100%}
+ .order-cancel-details>summary{width:100%}
+ .menu-topbar{flex-direction:column;align-items:stretch;gap:12px}
+ .menu-topbar-heading{flex-basis:auto}
+ .menu-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;justify-content:stretch}
+ .menu-actions form{width:100%}
+ .menu-actions .btn{width:100%;min-width:0;padding:0 12px}
+ .menu-cat-form{max-width:none}
+}
+@media(max-width:360px){
+ .menu-actions{grid-template-columns:1fr}
+}

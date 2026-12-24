@@ -4,17 +4,49 @@
 @php($canEdit=auth()->user()->canManageMenu())
 @php($canManageStock=auth()->user()->canManageStock())
 @php($submitted=old('form_id'))
-<div class="topbar">
-    <div>
+<header class="topbar menu-topbar">
+    <div class="menu-topbar-heading">
         <div class="eyebrow">Contenido</div>
         <h1 class="page-title">Menú</h1>
         <div class="small muted">{{ $canManageStock ? 'Edita productos y marca agotados.' : 'Consulta la carta y el estado de los platos.' }}</div>
-    </div>@if($canManageStock || $canEdit)<div class="inline">@if($canEdit)<a class="btn btn-secondary" href="{{ route('restaurant.products.import') }}">Importar desde texto</a><a class="btn btn-secondary" href="{{ route('restaurant.promotions') }}">Promociones</a>@endif @if($canManageStock)<form method="post" action="{{ route('restaurant.products.reactivate') }}" onsubmit="return confirm('¿Reactivar todos los platos agotados y limpiar el stock del día?');">@csrf @method('PATCH')<button class="btn btn-secondary" title="Reactiva los platos agotados y deja su stock sin control">Reactivar agotados</button></form>@endif @if($canEdit)<button class="btn btn-primary" onclick="document.getElementById('newProduct').showModal()">+ Nuevo</button>@endif</div>@endif
+    </div>
+    @if($canManageStock || $canEdit)
+        <div class="menu-actions">
+            @if($canEdit)
+                <a class="btn btn-secondary" href="{{ route('restaurant.products.import') }}">Importar desde texto</a>
+                <a class="btn btn-secondary" href="{{ route('restaurant.promotions') }}">Promociones</a>
+            @endif
+            @if($canManageStock)
+                <form method="post" action="{{ route('restaurant.products.reactivate') }}" onsubmit="return confirm('¿Reactivar todos los platos agotados y limpiar el stock del día?');">
+                    @csrf @method('PATCH')
+                    <button class="btn btn-secondary" title="Reactiva los platos agotados y deja su stock sin control">Reactivar agotados</button>
+                </form>
+            @endif
+            @if($canEdit)
+                <button class="btn btn-primary" onclick="document.getElementById('newProduct').showModal()">+ Nuevo</button>
+            @endif
+        </div>
+    @endif
+</header>
+@if($canEdit)
+<div class="menu-category-bar">
+    <form method="post" action="{{ route('restaurant.categories.store') }}" class="menu-cat-form" novalidate>
+        @csrf
+        <input type="hidden" name="form_id" value="category">
+        @php($a=$submitted==='category')
+        <div class="menu-cat-group">
+            <input class="input @if($a && $errors->has('name')) is-invalid @endif" name="name" value="{{ $a ? old('name') : '' }}" placeholder="Nueva categoría" required @if($a && $errors->has('name')) aria-describedby="name-error-category" @endif>
+            <button class="btn btn-secondary">Crear categoría</button>
+        </div>
+        @includeWhen($a && $errors->has('name'), 'partials.field-error', ['field' => 'name', 'id' => 'name-error-category'])
+    </form>
 </div>
-@if($canEdit)<div class="inline" style="margin-bottom:12px">
-    <form method="post" action="{{ route('restaurant.categories.store') }}" class="inline" novalidate>@csrf<input type="hidden" name="form_id" value="category">@php($a=$submitted==='category')<div style="display:flex;flex-direction:column;gap:4px"><input class="input @if($a && $errors->has('name')) is-invalid @endif" name="name" value="{{ $a ? old('name') : '' }}" placeholder="Nueva categoría" required style="width:190px"@if($a && $errors->has('name')) aria-describedby="name-error-category" @endif>@includeWhen($a,'partials.field-error',['field'=>'name','id'=>'name-error-category'])</div><button class="btn btn-secondary">Crear categoría</button></form>
-</div>@endif
-<div class="tabs">@foreach($categories as $category)<span class="tab {{ $loop->first?'active':'' }}">{{ $category->name }}</span>@endforeach</div>
+@endif
+<div class="tabs menu-categories">
+    @foreach($categories as $category)
+        <span class="tab {{ $loop->first?'active':'' }}">{{ $category->name }}</span>
+    @endforeach
+</div>
 @foreach($categories as $category)
 <div class="card" style="margin-bottom:12px">
     <div class="inline" style="justify-content:space-between">
