@@ -815,3 +815,19 @@ body::before{background-attachment:scroll}
 /* Textura de fondo sin mezcla de capas en cada frame. */
 body::after{mix-blend-mode:normal}
 
+/* ===================== RENDIMIENTO V13 ===================== */
+/* Aparición estática: las tarjetas se pintan una sola vez y no animan al entrar en pantalla. */
+.reveal-ready [data-reveal],
+.reveal-ready [data-reveal]:not(.is-visible){opacity:1!important;translate:none!important;transform:none!important;animation:none!important}
+.reveal-ready [data-reveal].is-visible,
+.menu-product.filter-enter,
+.reveal-ready .menu-product.filter-enter.is-visible{animation:none!important}
+.reveal-ready [data-reveal]{will-change:auto!important}
+
+/* Fondo plano: sin capas fijas difuminadas ni grano SVG repintando durante el scroll. */
+.ambient-scene{display:none!important}
+body::after{display:none!important}
+
+/* Filas fuera de pantalla sin costo de render ni saltos de altura. */
+.menu-product{content-visibility:auto;contain-intrinsic-size:auto 168px}
+

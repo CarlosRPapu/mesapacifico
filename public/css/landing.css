@@ -1339,3 +1339,9 @@ body.landing::before {
     .billing-thumb { transition: none !important; }
     .faq-answer { transition: none !important; }
 }
+
+/* ---------- Rendimiento de scroll: sin animaciones continuas ni reveal por scroll ---------- */
+.js [data-reveal] { opacity: 1 !important; transform: none !important; animation: none !important; }
+.float-slow, .float-mid, .mock-phone, .mock-ticket, .mock-float-chip, .mock-round, .mock-progress span { animation: none !important; }
+.mock-round { opacity: 1 !important; transform: none !important; }
+.live-dot, .mock-kds-dot { animation: none !important; }

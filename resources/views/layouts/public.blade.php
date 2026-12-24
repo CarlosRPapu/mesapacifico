@@ -57,16 +57,6 @@ html.app-loading,html.app-loading body{overflow:hidden}
         <span class="app-loader-text">{{ $loaderText }}</span>
     </div>
 </div>
-<div class="ambient-scene" aria-hidden="true">
-    <span class="ambient-beam ambient-beam-a"></span>
-    <span class="ambient-beam ambient-beam-b"></span>
-    <span class="ambient-glow ambient-glow-a"></span>
-    <span class="ambient-glow ambient-glow-b"></span>
-    <span class="ambient-ring ambient-ring-a"></span>
-    <span class="ambient-ring ambient-ring-b"></span>
-    <span class="ambient-plane ambient-plane-a"></span>
-    <span class="ambient-plane ambient-plane-b"></span>
-</div>
 @yield('content')
 @include('public.partials.legal_footer')
 @include('partials.error-focus')
