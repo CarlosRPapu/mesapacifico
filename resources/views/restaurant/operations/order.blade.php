@@ -5,7 +5,7 @@
 @php($labels=['pending'=>'Nuevo','accepted'=>'Aceptado','preparing'=>'En preparación','ready'=>'Listo','delivered'=>'Entregado','paid'=>'Pagado','cancelled'=>'Cancelado'])
 @php($paymentLabels=['pending'=>'Pendiente','paid'=>'Confirmado','failed'=>'Rechazado'])
 @php($next=\App\Services\OrderStatusTransitionService::allowedStatuses($order->status,auth()->user()->role))
-@php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled')))
+@php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled' && !($order->status==='accepted' && $status==='preparing'))))
 @php($primaryStatus=$actionStatuses[0] ?? null)
 @php($otherStatuses=array_slice($actionStatuses,1))
 @php($canCancel=in_array('cancelled',$next,true))

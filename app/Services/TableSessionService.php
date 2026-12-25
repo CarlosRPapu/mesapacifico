@@ -122,9 +122,12 @@ class TableSessionService
         $dinerAlias = trim((string) ($options['diner_alias'] ?? ($data['diner_alias'] ?? '')));
         $guestToken = trim((string) ($options['guest_token'] ?? ($data['guest_token'] ?? '')));
         $sessionToken = trim((string) ($options['session_token'] ?? ($data['session_token'] ?? '')));
+        $confirmedBy = isset($options['confirmed_by']) && (int) $options['confirmed_by'] > 0
+            ? (int) $options['confirmed_by']
+            : null;
 
         try {
-            return DB::transaction(function () use ($table, $data, $idempotencyKey, $origin, $dinerAlias, $guestToken, $sessionToken): array {
+            return DB::transaction(function () use ($table, $data, $idempotencyKey, $origin, $dinerAlias, $guestToken, $sessionToken, $confirmedBy): array {
                 $freshTable = RestaurantTable::query()
                     ->with('restaurant')
                     ->whereKey($table->id)
@@ -197,7 +200,8 @@ class TableSessionService
                     'discount_total' => $order->discount_total,
                     'total' => $order->total,
                     'requires_confirmation' => $requiresConfirmation,
-                    'confirmed_at' => $requiresConfirmation ? null : now(),
+                    'confirmed_at' => (! $requiresConfirmation || $confirmedBy !== null) ? now() : null,
+                    'confirmed_by' => $confirmedBy,
                 ]);
 
                 $order->loadMissing('items');

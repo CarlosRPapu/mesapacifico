@@ -20,6 +20,7 @@ use App\Http\Controllers\Public\QrController;
 use App\Http\Controllers\Public\SmartLinkController;
 use App\Http\Controllers\Public\TableOrderController;
 use App\Http\Controllers\Restaurant\ClosingController;
+use App\Http\Controllers\Restaurant\ComandaController;
 use App\Http\Controllers\Restaurant\ComboController;
 use App\Http\Controllers\Restaurant\DashboardController;
 use App\Http\Controllers\Restaurant\KdsController;
@@ -197,6 +198,7 @@ Route::middleware('auth')->group(function () {
     // carta. Crear/editar platos y precios queda reservado al dueño.
     Route::prefix('app')->middleware(['pin', 'role:owner,cashier,waiter', 'service'])->group(function () {
         Route::get('/menu', [ProductController::class, 'index'])->name('restaurant.products');
+        Route::post('/comanda', [ComandaController::class, 'store'])->name('restaurant.comanda.store');
     });
 
     Route::prefix('app')->middleware(['pin', 'role:owner,cashier', 'service'])->group(function () {

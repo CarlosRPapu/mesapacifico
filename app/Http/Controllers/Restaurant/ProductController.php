@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Restaurant;
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\Product;
 use App\Services\ImageService;
 use App\Services\ProductPhotoService;
@@ -10,7 +11,54 @@ class ProductController extends Controller
 {
     public function index(Request $request){
         $r=$request->user()->business?->restaurant; abort_unless($r,404);
-        $categories=$r->categories()->with('products')->get(); return view('restaurant.products.index',compact('r','categories'));
+
+        $categories=$r->categories()->with('products')->get();
+        $selectedCategoryId=filter_var($request->query('categoria'),FILTER_VALIDATE_INT);
+        $selectedCategory=$selectedCategoryId ? $categories->firstWhere('id',$selectedCategoryId) : null;
+        $selectedCategoryId=$selectedCategory?->id;
+        $search=trim((string) $request->query('q',''));
+        $search=mb_substr($search,0,100);
+        $needle=mb_strtolower($search);
+
+        $visibleCategories=$categories
+            ->map(function(Category $category) use ($selectedCategoryId,$needle){
+                if($selectedCategoryId !== null && (int) $category->id !== (int) $selectedCategoryId){
+                    return null;
+                }
+
+                $products=$category->products
+                    ->sortBy(fn(Product $product)=>sprintf('%010d|%s',(int) ($product->sort_order ?? 0),mb_strtolower($product->name)))
+                    ->when($needle !== '', fn($items)=>$items->filter(function(Product $product) use ($needle){
+                        $haystack=mb_strtolower($product->name.' '.$product->description);
+
+                        return mb_strpos($haystack,$needle) !== false;
+                    }))
+                    ->values();
+
+                if($needle !== '' && $products->isEmpty()){
+                    return null;
+                }
+
+                return ['category'=>$category,'products'=>$products];
+            })
+            ->filter()
+            ->values();
+
+        $visibleProductCount=$visibleCategories->sum(fn(array $group)=>$group['products']->count());
+        $tables=$r->tables()->where('active',true)->orderBy('name')->get();
+        $canCreateComanda=$request->user()->canOperateOrderType('dine_in') && $tables->isNotEmpty();
+
+        return view('restaurant.products.index',compact(
+            'r',
+            'categories',
+            'visibleCategories',
+            'visibleProductCount',
+            'selectedCategory',
+            'selectedCategoryId',
+            'search',
+            'tables',
+            'canCreateComanda',
+        ));
     }
     public function store(Request $request, ProductPhotoService $photos){
         $r=$request->user()->business?->restaurant; abort_unless($r,404);

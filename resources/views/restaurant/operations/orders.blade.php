@@ -362,7 +362,7 @@
                         @foreach($bucketOrders as $order)
                             @php($display=$order->status==='accepted'?'preparing':$order->status)
                             @php($next=\App\Services\OrderStatusTransitionService::allowedStatuses($order->status,auth()->user()->role))
-                            @php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled')))
+                            @php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled' && !($order->status==='accepted' && $status==='preparing'))))
                             @php($nextLabels=['preparing'=>$order->status==='pending'?'Aceptar pedido':'En preparación','ready'=>'Marcar listo','delivered'=>'Entregado','paid'=>$order->status==='ready'?'Entregado y pagado':'Marcar pagado','cancelled'=>'Cancelar'])
                             <article class="order-card{{ $order->status==='pending' ? ' needs-review' : '' }}" data-order-card data-order-id="{{ $order->id }}" data-status="{{ $display }}">
                                 <div class="order-head">

@@ -3,27 +3,36 @@
 @section('content')
 @php($canEdit=auth()->user()->canManageMenu())
 @php($canManageStock=auth()->user()->canManageStock())
+@php($canViewMoney=auth()->user()->canViewFinance())
 @php($submitted=old('form_id'))
+@php($hasFilters=$selectedCategoryId !== null || $search !== '')
 <header class="topbar menu-topbar">
     <div class="menu-topbar-heading">
         <div class="eyebrow">Contenido</div>
         <h1 class="page-title">Menú</h1>
-        <div class="small muted">{{ $canManageStock ? 'Edita productos y marca agotados.' : 'Consulta la carta y el estado de los platos.' }}</div>
+        <div class="small muted">{{ $canManageStock ? 'Edita productos y marca agotados.' : 'Consulta la carta y envía comandas a cocina.' }}</div>
     </div>
     @if($canManageStock || $canEdit)
         <div class="menu-actions">
-            @if($canEdit)
-                <a class="btn btn-secondary" href="{{ route('restaurant.products.import') }}">Importar desde texto</a>
-                <a class="btn btn-secondary" href="{{ route('restaurant.promotions') }}">Promociones</a>
+            @if($canEdit || $canManageStock)
+                <details class="menu-more">
+                    <summary class="btn btn-secondary">Más acciones</summary>
+                    <div class="menu-more-panel">
+                        @if($canEdit)
+                            <a class="btn btn-secondary" href="{{ route('restaurant.products.import') }}">Importar desde texto</a>
+                            <a class="btn btn-secondary" href="{{ route('restaurant.promotions') }}">Promociones</a>
+                        @endif
+                        @if($canManageStock)
+                            <form method="post" action="{{ route('restaurant.products.reactivate') }}" onsubmit="return confirm('¿Reactivar todos los platos agotados y limpiar el stock del día?');">
+                                @csrf @method('PATCH')
+                                <button class="btn btn-secondary" title="Reactiva los platos agotados y deja su stock sin control">Reactivar agotados</button>
+                            </form>
+                        @endif
+                    </div>
+                </details>
             @endif
-            @if($canManageStock)
-                <form method="post" action="{{ route('restaurant.products.reactivate') }}" onsubmit="return confirm('¿Reactivar todos los platos agotados y limpiar el stock del día?');">
-                    @csrf @method('PATCH')
-                    <button class="btn btn-secondary" title="Reactiva los platos agotados y deja su stock sin control">Reactivar agotados</button>
-                </form>
-            @endif
             @if($canEdit)
-                <button class="btn btn-primary" onclick="document.getElementById('newProduct').showModal()">+ Nuevo</button>
+                <button class="btn btn-primary" type="button" onclick="document.getElementById('newProduct').showModal()">+ Nuevo</button>
             @endif
         </div>
     @endif
@@ -42,27 +51,55 @@
     </form>
 </div>
 @endif
-<div class="tabs menu-categories">
+<nav class="tabs menu-categories" aria-label="Categorías de la carta">
+    <a class="tab {{ $selectedCategoryId===null?'active':'' }}" href="{{ route('restaurant.products', array_filter(['q'=>$search])) }}"@if($selectedCategoryId===null) aria-current="page"@endif>Todas</a>
     @foreach($categories as $category)
-        <span class="tab {{ $loop->first?'active':'' }}">{{ $category->name }}</span>
+        <a class="tab {{ (int)$selectedCategoryId===(int)$category->id?'active':'' }}" href="{{ route('restaurant.products', array_filter(['categoria'=>$category->id,'q'=>$search])) }}"@if((int)$selectedCategoryId===(int)$category->id) aria-current="page"@endif>{{ $category->name }}</a>
     @endforeach
-</div>
-@foreach($categories as $category)
+</nav>
+<form class="menu-filter-bar" method="get" action="{{ route('restaurant.products') }}" role="search">
+    @if($selectedCategoryId !== null)
+        <input type="hidden" name="categoria" value="{{ $selectedCategoryId }}">
+    @endif
+    <label class="menu-search-field">
+        <span class="sr-only">Buscar en la carta</span>
+        <input class="input" type="search" name="q" value="{{ $search }}" placeholder="Buscar en la carta..." maxlength="100" autocomplete="off">
+    </label>
+    <button class="btn btn-secondary" type="submit">Buscar</button>
+    @if($hasFilters)
+        <a class="btn btn-ghost" href="{{ route('restaurant.products') }}">Limpiar búsqueda</a>
+    @endif
+</form>
+@if($hasFilters)
+    <div class="menu-filter-summary" role="status">
+        <span><strong>{{ $visibleProductCount }}</strong> {{ $visibleProductCount === 1 ? 'plato' : 'platos' }} en la carta</span>
+        @if($selectedCategoryId !== null && $selectedCategory)
+            <span class="badge">{{ $selectedCategory->name }}</span>
+        @endif
+        @if($search !== '')
+            <span class="small muted">Búsqueda: “{{ $search }}”</span>
+        @endif
+    </div>
+@endif
+@foreach($visibleCategories as $group)
+@php($category=$group['category'])
+@php($categoryProducts=$group['products'])
 <div class="card" style="margin-bottom:12px">
     <div class="inline" style="justify-content:space-between">
-        <h2 class="section-title">{{ $category->name }}</h2><span class="small muted">{{ $category->products->count() }} productos</span>
+        <h2 class="section-title">{{ $category->name }}</h2><span class="small muted">{{ $categoryProducts->count() }} {{ $categoryProducts->count() === 1 ? 'producto' : 'productos' }}</span>
     </div>
-    @forelse($category->products as $product)
+    @forelse($categoryProducts as $product)
     @php($pid='edit-'.$product->id)
     @php($a=$submitted===$pid)
     @php($rowImage=$product->image_path ? asset('storage/'.$product->image_path) : null)
-    <div class="product-row">
+    <div class="product-row" data-product-id="{{ $product->id }}" data-product-name="{{ $product->name }}" data-product-price="{{ $product->price }}" data-product-available="{{ $product->is_available && ! $product->is_sold_out ? '1' : '0' }}">
         <div class="media-frame" id="thumb-{{ $product->id }}">@if($rowImage)<img src="{{ $rowImage }}" alt="{{ $product->name }}">@endif</div>
-        <div>
+        <div class="product-info">
             <div class="product-name">{{ $product->name }}</div>
             <div class="price">${{ number_format($product->price,0,',','.') }}</div>
             <div class="small muted">{{ $product->prep_minutes }} min aprox.@if($product->stock !== null) · Stock: {{ $product->stock }}@else · Stock sin control @endif</div>
         </div>
+        <div class="product-row-actions">
         @if($canManageStock || $canEdit)
         <div style="display:grid;gap:7px">
             @if($canManageStock)
@@ -77,6 +114,16 @@
         @else
         <span class="badge {{ $product->is_available?'ready':'cancelled' }}">{{ $product->is_available?'Disponible':'Agotado' }}</span>
         @endif
+        @if($canCreateComanda)
+        <div class="product-comanda-action">
+            @if($product->is_available && ! $product->is_sold_out)
+                <button class="btn btn-primary btn-sm" type="button" data-comanda-add="{{ $product->id }}" aria-label="Agregar {{ $product->name }} a la comanda">Agregar a comanda</button>
+            @else
+                <span class="small muted">No disponible para comanda</span>
+            @endif
+        </div>
+        @endif
+        </div>
     </div>
     @if($canEdit)
     <dialog class="modal" id="edit-{{ $product->id }}" data-form-id="{{ $pid }}">
@@ -134,6 +181,16 @@
     @empty <div class="empty">No hay productos en esta categoría.</div>@endforelse
 </div>
 @endforeach
+@if($visibleCategories->isEmpty())
+<div class="card">
+    <div class="empty">
+        <strong>{{ $hasFilters ? 'No encontramos platos con esos filtros.' : 'Aún no hay platos en la carta.' }}</strong>
+        @if($hasFilters)
+            <div style="margin-top:10px"><a class="btn btn-secondary" href="{{ route('restaurant.products') }}">Ver toda la carta</a></div>
+        @endif
+    </div>
+</div>
+@endif
 @if($canEdit)
 @php($a=$submitted==='newProduct')
 <dialog class="modal" id="newProduct" data-form-id="newProduct">
@@ -174,9 +231,66 @@
     </form>
 </dialog>
 @endif
+@if($canCreateComanda)
+<section class="comanda-bar" data-comanda-bar hidden aria-live="polite">
+    <div class="comanda-bar-summary">
+        <strong data-comanda-count>0 platos</strong>
+        <span class="small muted" data-comanda-total @if(! $canViewMoney) hidden @endif></span>
+    </div>
+    <div class="inline">
+        <button class="btn btn-ghost btn-sm" type="button" data-comanda-clear>Vaciar</button>
+        <button class="btn btn-primary" type="button" data-comanda-open>Revisar comanda</button>
+    </div>
+</section>
+<dialog class="modal comanda-dialog" id="comandaDialog" data-comanda-dialog data-comanda-url="{{ route('restaurant.comanda.store') }}" data-can-view-money="{{ $canViewMoney ? '1' : '0' }}" aria-labelledby="comanda-title">
+    <form class="form-grid" data-comanda-form novalidate>
+        <div class="inline" style="justify-content:space-between">
+            <div>
+                <div class="eyebrow">Staff</div>
+                <h2 class="section-title" id="comanda-title" style="margin:0">Nueva comanda</h2>
+            </div>
+            <button class="btn btn-ghost" type="button" data-comanda-close aria-label="Cerrar comanda">×</button>
+        </div>
+        <label>
+            <span class="label">Mesa</span>
+            <select class="select" name="restaurant_table_id" required>
+                <option value="">Selecciona una mesa</option>
+                @foreach($tables as $table)
+                    <option value="{{ $table->id }}">{{ $table->name }}@if($table->code) · {{ $table->code }}@endif</option>
+                @endforeach
+            </select>
+        </label>
+        <label>
+            <span class="label">Alias de quien pide (opcional)</span>
+            <input class="input" name="diner_alias" maxlength="80" placeholder="Ej. Juan, Mesa 12">
+        </label>
+        <div>
+            <span class="label">Platos</span>
+            <div class="comanda-lines" data-comanda-lines></div>
+            <p class="small muted" data-comanda-empty>Agrega platos desde la carta.</p>
+        </div>
+        <label>
+            <span class="label">Nota general (opcional)</span>
+            <textarea class="textarea" name="notes" maxlength="500" rows="2" placeholder="Ej. Sin cebolla, entregar juntos"></textarea>
+        </label>
+        <div class="errors" data-comanda-error role="alert" hidden></div>
+        <div class="inline" style="justify-content:space-between">
+            <span class="small muted" data-comanda-summary></span>
+            <div class="inline">
+                <button class="btn btn-secondary" type="button" data-comanda-clear>Vaciar</button>
+                <button class="btn btn-primary" type="submit" data-comanda-submit>Enviar a cocina</button>
+            </div>
+        </div>
+        <input type="hidden" name="idempotency_key" value="">
+    </form>
+</dialog>
+@endif
 @endsection
 @push('scripts')
 <script src="{{ asset('js/quick-photo.js') }}?v={{ @filemtime(public_path('js/quick-photo.js')) ?: '1' }}"></script>
+@if($canCreateComanda)
+<script src="{{ asset('js/menu-comanda.js') }}?v={{ @filemtime(public_path('js/menu-comanda.js')) ?: '1' }}"></script>
+@endif
 @if($canEdit && $submitted)
 <script>
 (() => {

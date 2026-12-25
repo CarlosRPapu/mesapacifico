@@ -31,6 +31,14 @@ El consumidor no instala ninguna aplicación. La PWA es exclusiva para el person
 - NFC de reseñas para cualquier negocio, independiente del módulo restaurante.
 - Panel general para administrar negocios, suscripciones y enlaces.
 
+## Operación diaria del restaurante
+
+- Menú del personal: dueño, caja y mesero consultan la carta; el mesero puede enviar una comanda a una mesa activa. La comanda del personal se confirma automáticamente y queda visible en cocina sin un paso adicional de aceptación.
+- Pedidos: el tablero y el detalle muestran acciones según el estado y el rol. Un pedido aceptado se presenta como "En preparación" y su siguiente acción es "Marcar listo"; no se repite una acción para volver a marcar "En preparación".
+- Cocina (KDS): cocina, meseros, caja y dueño siguen las rondas activas; la cuenta de mesa resume rondas e importes solo para roles con permiso financiero.
+- Cierre: dueño y caja consultan el resumen del día, revisan pedidos pendientes y pueden reactivar platos agotados.
+- Promociones y combos: son administrados por el dueño y se enlazan desde el menú y desde "Más".
+
 ## Preparado para crecer
 
 Las tablas y relaciones separan negocio, restaurante, productos, mesas, pedidos, pagos, suscripciones, visitas y enlaces inteligentes. Esto permite incorporar posteriormente inventario, reservas, domicilios, caja, fidelización, promociones, facturación y módulos para otros tipos de negocio sin reemplazar el núcleo.
