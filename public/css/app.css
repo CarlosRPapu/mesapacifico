@@ -204,11 +204,21 @@ html{scroll-behavior:smooth}button,a,input,textarea,select{-webkit-tap-highlight
 .product-row-actions{display:grid;gap:7px;justify-items:end;min-width:0}
 .product-row-actions form{display:flex;gap:4px;align-items:center}
 .product-row-actions .input{min-height:36px}
-.product-comanda-action{display:flex;justify-content:flex-end}
+.product-comanda-action{display:flex;justify-content:flex-end;align-items:center;gap:6px}
 .product-comanda-action .btn{white-space:normal;min-height:38px;text-align:center}
-.comanda-bar{position:sticky;bottom:76px;z-index:24;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:10px 12px;border:1px solid #285247;border-radius:18px;background:rgba(12,24,22,.96);box-shadow:0 12px 34px rgba(0,0,0,.38);backdrop-filter:blur(10px)}
+.comanda-stepper{display:inline-flex;align-items:center;gap:6px}
+.comanda-stepper[hidden],.product-comanda-action .btn[hidden]{display:none}
+.comanda-stepper strong{min-width:22px;text-align:center;font-weight:900}
+.comanda-stepper .btn{min-height:38px;min-width:38px;padding:6px 10px}
+.comanda-bar{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);width:min(728px,calc(100% - 32px));z-index:24;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #285247;border-radius:18px;background:rgba(12,24,22,.96);box-shadow:0 12px 34px rgba(0,0,0,.38);backdrop-filter:blur(10px)}
 .comanda-bar[hidden]{display:none}
+body.has-comanda-bar .shell{padding-bottom:220px}
 .comanda-bar-summary{display:grid;gap:2px;min-width:0}
+.comanda-bar-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+.comanda-bar-table{margin:0;min-width:0}
+.comanda-bar-table .select{min-height:42px;width:auto;max-width:190px}
+.comanda-bar-actions{flex-wrap:nowrap}
+.comanda-bar-actions .btn{white-space:nowrap}
 .comanda-dialog{max-width:620px}
 .comanda-dialog form{max-height:min(74vh,640px);overflow:auto;padding-right:2px}
 .comanda-lines{display:grid;gap:10px}
@@ -220,18 +230,26 @@ html{scroll-behavior:smooth}button,a,input,textarea,select{-webkit-tap-highlight
 .comanda-qty strong{min-width:20px;text-align:center}
 .comanda-qty .btn,.comanda-line-top .btn-ghost{min-height:36px;min-width:36px;padding:6px 9px}
 .comanda-lines + [data-comanda-empty]{margin:8px 0 0}
+.comanda-quick-notes{display:flex;flex-wrap:wrap;gap:6px}
+.comanda-quick-note{display:inline-flex;align-items:center;min-height:32px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:#0e1b18;color:var(--muted);font-size:.74rem;font-weight:800;cursor:pointer;transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+.comanda-quick-note:hover{border-color:#2a5a4f;color:var(--text)}
+.comanda-quick-note.is-active{background:#17322d;border-color:#3f8f7c;color:#d6ffe6}
+.comanda-quick-note:focus-visible{outline:3px solid rgba(223,192,122,.28);outline-offset:2px}
 .comanda-toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);z-index:60;width:min(440px,calc(100% - 28px));margin:0;box-shadow:0 12px 36px rgba(0,0,0,.4)}
 .comanda-toast[hidden]{display:none}
 .btn[disabled]{opacity:.6;cursor:not-allowed}
-@media(max-width:639px){
- .menu-actions .menu-more{grid-column:1/-1}
- .menu-actions>.btn-primary{grid-column:1/-1;width:100%}
+ @media(max-width:639px){
+ .menu-actions .menu-more{grid-column:1/-1;order:2}
+ .menu-actions>.btn-primary{grid-column:1/-1;width:100%;order:1}
  .menu-more>summary{width:100%}
  .menu-more-panel{position:static;min-width:0;margin-top:8px}
  .menu-filter-bar .btn{flex:1 1 auto}
  .product-row-actions{justify-items:stretch}
  .product-comanda-action .btn{width:100%}
- .comanda-bar{flex-direction:column;align-items:stretch}
- .comanda-bar>.inline{display:grid;grid-template-columns:auto 1fr}
- .comanda-bar>.inline .btn{width:100%}
+ .comanda-bar{flex-direction:column;align-items:stretch;width:calc(100% - 24px);bottom:84px;gap:10px}
+ .comanda-bar-controls{display:grid;grid-template-columns:1fr;width:100%}
+ .comanda-bar-table .select{width:100%;max-width:none}
+ .comanda-bar-actions{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px}
+ .comanda-bar-actions .btn{width:100%}
+ body.has-comanda-bar .shell{padding-bottom:260px}
 }

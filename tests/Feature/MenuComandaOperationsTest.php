@@ -477,4 +477,29 @@ class MenuComandaOperationsTest extends TestCase
             ->get(route('restaurant.kds.table', $foreignTable))
             ->assertNotFound();
     }
+
+    public function test_waiter_menu_exposes_inline_comanda_controls_and_bar_without_catalog_editing(): void
+    {
+        $restaurant = $this->restaurant();
+        $waiter = $this->user($restaurant, User::ROLE_WAITER);
+        $category = $this->category($restaurant, 'Fuertes');
+        $product = $this->product($restaurant, $category, 'Pargo frito');
+        $this->table($restaurant);
+
+        $html = (string) $this->actingAsStaff($waiter)
+            ->get(route('restaurant.products'))
+            ->assertOk()
+            ->assertSee('Enviar comanda')
+            ->assertSee('data-comanda-bar-table', false)
+            ->assertSee('data-comanda-bar-submit', false)
+            ->assertSee('data-comanda-stepper="'.$product->id.'"', false)
+            ->assertSee('data-comanda-row-inc="'.$product->id.'"', false)
+            ->assertSee('data-comanda-row-dec="'.$product->id.'"', false)
+            ->assertDontSee('Editar')
+            ->assertDontSee('+ Nuevo')
+            ->assertDontSee('Crear categoría')
+            ->getContent();
+
+        $this->assertSame(1, substr_count($html, 'data-comanda-add'));
+    }
 }

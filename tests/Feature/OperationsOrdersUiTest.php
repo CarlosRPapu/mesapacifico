@@ -251,4 +251,48 @@ class OperationsOrdersUiTest extends TestCase
         $this->assertLessThan($orderPos, strpos($html, 'id="filtros-pedidos"'));
         $this->assertLessThan($orderPos, strpos($html, 'id="resumen-hoy"'));
     }
+
+    public function test_orders_do_not_offer_direct_acceptance_when_payment_proof_needs_validation(): void
+    {
+        $restaurant = $this->restaurant();
+        $owner = $this->user($restaurant);
+        $order = $this->order($restaurant, [
+            'payment_status' => 'pending',
+            'payment_proof_path' => 'proofs/comprobante.jpg',
+        ]);
+
+        $this->actingAsUser($owner)
+            ->get(route('restaurant.operations.orders'))
+            ->assertOk()
+            ->assertSee('Validar comprobante')
+            ->assertDontSee('name="status" value="preparing"', false);
+
+        $this->actingAsUser($owner)
+            ->get(route('restaurant.operations.orders.show', $order))
+            ->assertOk()
+            ->assertSee('Aprobar pago')
+            ->assertDontSee('Aceptar pedido');
+    }
+
+    public function test_ready_paid_order_only_offers_delivery_action(): void
+    {
+        $restaurant = $this->restaurant();
+        $owner = $this->user($restaurant);
+        $order = $this->order($restaurant, [
+            'status' => 'ready',
+            'payment_status' => 'paid',
+        ]);
+
+        $this->actingAsUser($owner)
+            ->get(route('restaurant.operations.orders'))
+            ->assertOk()
+            ->assertSee('Marcar entregado')
+            ->assertDontSee('Entregado y pagado');
+
+        $this->actingAsUser($owner)
+            ->get(route('restaurant.operations.orders.show', $order))
+            ->assertOk()
+            ->assertSee('Marcar entregado')
+            ->assertDontSee('Entregado y pagado');
+    }
 }

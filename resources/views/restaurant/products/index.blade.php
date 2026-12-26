@@ -118,6 +118,11 @@
         <div class="product-comanda-action">
             @if($product->is_available && ! $product->is_sold_out)
                 <button class="btn btn-primary btn-sm" type="button" data-comanda-add="{{ $product->id }}" aria-label="Agregar {{ $product->name }} a la comanda">Agregar a comanda</button>
+                <div class="comanda-stepper" data-comanda-stepper="{{ $product->id }}" hidden>
+                    <button class="btn btn-secondary btn-sm" type="button" data-comanda-row-dec="{{ $product->id }}" aria-label="Quitar uno de {{ $product->name }}">−</button>
+                    <strong data-comanda-row-qty="{{ $product->id }}">0</strong>
+                    <button class="btn btn-secondary btn-sm" type="button" data-comanda-row-inc="{{ $product->id }}" aria-label="Agregar uno de {{ $product->name }}">+</button>
+                </div>
             @else
                 <span class="small muted">No disponible para comanda</span>
             @endif
@@ -237,9 +242,21 @@
         <strong data-comanda-count>0 platos</strong>
         <span class="small muted" data-comanda-total @if(! $canViewMoney) hidden @endif></span>
     </div>
-    <div class="inline">
-        <button class="btn btn-ghost btn-sm" type="button" data-comanda-clear>Vaciar</button>
-        <button class="btn btn-primary" type="button" data-comanda-open>Revisar comanda</button>
+    <div class="comanda-bar-controls">
+        <label class="comanda-bar-table">
+            <span class="sr-only">Mesa de la comanda</span>
+            <select class="select" data-comanda-bar-table aria-label="Mesa de la comanda">
+                <option value="">Elegir mesa</option>
+                @foreach($tables as $table)
+                    <option value="{{ $table->id }}">{{ $table->name }}@if($table->code) · {{ $table->code }}@endif</option>
+                @endforeach
+            </select>
+        </label>
+        <div class="inline comanda-bar-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-comanda-clear>Vaciar</button>
+            <button class="btn btn-secondary" type="button" data-comanda-open>Revisar</button>
+            <button class="btn btn-primary" type="button" data-comanda-bar-submit>Enviar comanda</button>
+        </div>
     </div>
 </section>
 <dialog class="modal comanda-dialog" id="comandaDialog" data-comanda-dialog data-comanda-url="{{ route('restaurant.comanda.store') }}" data-can-view-money="{{ $canViewMoney ? '1' : '0' }}" aria-labelledby="comanda-title">
@@ -253,7 +270,7 @@
         </div>
         <label>
             <span class="label">Mesa</span>
-            <select class="select" name="restaurant_table_id" required>
+            <select class="select" name="restaurant_table_id" data-comanda-table required>
                 <option value="">Selecciona una mesa</option>
                 @foreach($tables as $table)
                     <option value="{{ $table->id }}">{{ $table->name }}@if($table->code) · {{ $table->code }}@endif</option>
@@ -278,7 +295,7 @@
             <span class="small muted" data-comanda-summary></span>
             <div class="inline">
                 <button class="btn btn-secondary" type="button" data-comanda-clear>Vaciar</button>
-                <button class="btn btn-primary" type="submit" data-comanda-submit>Enviar a cocina</button>
+                <button class="btn btn-primary" type="submit" data-comanda-submit>Enviar comanda</button>
             </div>
         </div>
         <input type="hidden" name="idempotency_key" value="">

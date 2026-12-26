@@ -362,8 +362,10 @@
                         @foreach($bucketOrders as $order)
                             @php($display=$order->status==='accepted'?'preparing':$order->status)
                             @php($next=\App\Services\OrderStatusTransitionService::allowedStatuses($order->status,auth()->user()->role))
-                            @php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled' && !($order->status==='accepted' && $status==='preparing'))))
-                            @php($nextLabels=['preparing'=>$order->status==='pending'?'Aceptar pedido':'En preparación','ready'=>'Marcar listo','delivered'=>'Entregado','paid'=>$order->status==='ready'?'Entregado y pagado':'Marcar pagado','cancelled'=>'Cancelar'])
+                            @php($awaitingProofValidation=$order->hasPendingPaymentProof() && auth()->user()->canValidatePayments())
+                            @php($paymentAlreadyPaid=$order->payment_status==='paid')
+                            @php($actionStatuses=array_values(array_filter($next,fn($status)=>$status!=='cancelled' && !($order->status==='accepted' && $status==='preparing') && !($awaitingProofValidation && $status==='preparing') && !($paymentAlreadyPaid && $status==='paid'))))
+                            @php($nextLabels=['preparing'=>$order->status==='pending'?'Aceptar pedido':'En preparación','ready'=>'Marcar listo','delivered'=>$order->order_type==='dine_in'?'Marcar servido':'Marcar entregado','paid'=>$order->status==='ready'?($order->order_type==='dine_in'?'Servido y pagado':'Entregado y pagado'):'Marcar pagado','cancelled'=>'Cancelar'])
                             <article class="order-card{{ $order->status==='pending' ? ' needs-review' : '' }}" data-order-card data-order-id="{{ $order->id }}" data-status="{{ $display }}">
                                 <div class="order-head">
                                     <div class="order-identity">

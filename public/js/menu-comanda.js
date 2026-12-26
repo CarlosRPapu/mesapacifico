@@ -42,10 +42,13 @@
         const submitBtn = dialog.querySelector('[data-comanda-submit]');
         const idemInput = form.querySelector('[name="idempotency_key"]');
         const tableSelect = form.querySelector('[name="restaurant_table_id"]');
+        const barTable = bar ? bar.querySelector('[data-comanda-bar-table]') : null;
+        const barSubmit = bar ? bar.querySelector('[data-comanda-bar-submit]') : null;
         const aliasInput = form.querySelector('[name="diner_alias"]');
         const notesInput = form.querySelector('[name="notes"]');
         const canViewMoney = dialog.dataset.canViewMoney === '1';
         const url = dialog.dataset.comandaUrl || '';
+        const QUICK_NOTES = ['Sin cebolla', 'Sin picante', 'Sin azúcar', 'Para llevar'];
 
         let items = new Map();
         let toastTimer = null;
@@ -120,6 +123,17 @@
             }, 3600);
         }
 
+        function noteParts(value) {
+            return (value || '').split(',').map((part) => part.trim()).filter(Boolean);
+        }
+
+        function syncQuickNotes(line, value) {
+            const parts = noteParts(value).map((part) => part.toLowerCase());
+            line.querySelectorAll('[data-comanda-quick]').forEach((chip) => {
+                chip.classList.toggle('is-active', parts.includes(chip.dataset.comandaQuick.toLowerCase()));
+            });
+        }
+
         function buildLine(item) {
             const key = String(item.productId);
             const line = document.createElement('div');
@@ -180,9 +194,41 @@
             note.dataset.comandaNote = key;
             note.setAttribute('aria-label', `Nota para ${item.name}`);
 
-            line.append(top, note);
+            const quick = document.createElement('div');
+            quick.className = 'comanda-quick-notes';
+            QUICK_NOTES.forEach((snippet) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'comanda-quick-note';
+                chip.dataset.comandaQuick = snippet;
+                chip.dataset.comandaQuickKey = key;
+                chip.textContent = snippet;
+                quick.appendChild(chip);
+            });
+
+            line.append(top, note, quick);
+            syncQuickNotes(line, item.notes);
 
             return line;
+        }
+
+        function syncRows() {
+            document.querySelectorAll('[data-comanda-stepper]').forEach((stepper) => {
+                const productId = String(stepper.dataset.comandaStepper || '');
+                const entry = items.get(productId);
+                const quantity = entry ? entry.quantity : 0;
+                const row = stepper.closest('[data-product-id]');
+                const addBtn = row ? row.querySelector('[data-comanda-add]') : null;
+                const qtyEl = stepper.querySelector('[data-comanda-row-qty]');
+
+                stepper.hidden = quantity === 0;
+                if (addBtn) {
+                    addBtn.hidden = quantity > 0;
+                }
+                if (qtyEl) {
+                    qtyEl.textContent = String(quantity);
+                }
+            });
         }
 
         function render() {
@@ -193,6 +239,9 @@
             if (bar) {
                 bar.hidden = count === 0;
             }
+
+            document.body.classList.toggle('has-comanda-bar', count > 0);
+            syncRows();
 
             if (countEl) {
                 countEl.textContent = `${count} ${count === 1 ? 'plato' : 'platos'}`;
@@ -221,14 +270,12 @@
             entries.forEach((item) => linesEl.appendChild(buildLine(item)));
         }
 
-        function addProduct(button) {
-            const row = button.closest('[data-product-id]');
-
+        function addProductRow(row) {
             if (!row || row.dataset.productAvailable !== '1') {
                 return;
             }
 
-            const productId = Number(button.dataset.comandaAdd || row.dataset.productId);
+            const productId = Number(row.dataset.productId);
             const key = String(productId);
             const existing = items.get(key);
 
@@ -250,8 +297,35 @@
             render();
         }
 
+        function decrementProductRow(productId) {
+            const key = String(productId);
+            updateItem(key, (next, current) => {
+                if (current.quantity <= 1) {
+                    next.delete(key);
+                } else {
+                    next.set(key, { ...current, quantity: current.quantity - 1 });
+                }
+            });
+            rotateKey();
+            render();
+        }
+
+        function syncTableSelects(value) {
+            if (tableSelect) {
+                tableSelect.value = value;
+            }
+            if (barTable) {
+                barTable.value = value;
+            }
+        }
+
         function openDialog() {
             hideError();
+            if (tableSelect && barTable && !tableSelect.value && barTable.value) {
+                tableSelect.value = barTable.value;
+            } else if (barTable && tableSelect && tableSelect.value && !barTable.value) {
+                barTable.value = tableSelect.value;
+            }
             render();
 
             if (typeof dialog.showModal === 'function') {
@@ -282,12 +356,47 @@
 
             const addBtn = target.closest('[data-comanda-add]');
             if (addBtn) {
-                addProduct(addBtn);
+                addProductRow(addBtn.closest('[data-product-id]'));
+                return;
+            }
+
+            const rowInc = target.closest('[data-comanda-row-inc]');
+            if (rowInc) {
+                addProductRow(rowInc.closest('[data-product-id]'));
+                return;
+            }
+
+            const rowDec = target.closest('[data-comanda-row-dec]');
+            if (rowDec) {
+                decrementProductRow(rowDec.dataset.comandaRowDec);
                 return;
             }
 
             if (target.closest('[data-comanda-open]')) {
                 openDialog();
+                return;
+            }
+
+            if (target.closest('[data-comanda-bar-submit]')) {
+                const selectedTable = barTable ? barTable.value : '';
+                syncTableSelects(selectedTable);
+
+                if (!selectedTable) {
+                    openDialog();
+                    showError('Selecciona la mesa de la comanda.', tableSelect);
+                    return;
+                }
+
+                if (items.size === 0) {
+                    openDialog();
+                    return;
+                }
+
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                }
                 return;
             }
 
@@ -352,6 +461,37 @@
                     rotateKey();
                     render();
                     linesEl.querySelector('[data-comanda-close]')?.focus();
+                    return;
+                }
+
+                const quick = target.closest('[data-comanda-quick]');
+                if (quick) {
+                    const key = quick.dataset.comandaQuickKey;
+                    const snippet = quick.dataset.comandaQuick || '';
+                    const current = items.get(key);
+                    if (!current) {
+                        return;
+                    }
+                    const parts = noteParts(current.notes);
+                    const index = parts.findIndex((part) => part.toLowerCase() === snippet.toLowerCase());
+                    if (index >= 0) {
+                        parts.splice(index, 1);
+                    } else {
+                        parts.push(snippet);
+                    }
+                    const nextNotes = parts.join(', ');
+                    updateItem(key, (next, item) => {
+                        next.set(key, { ...item, notes: nextNotes });
+                    });
+                    rotateKey();
+                    const line = quick.closest('[data-comanda-line]');
+                    const noteInput = line ? line.querySelector('[data-comanda-note]') : null;
+                    if (noteInput) {
+                        noteInput.value = nextNotes;
+                    }
+                    if (line) {
+                        syncQuickNotes(line, nextNotes);
+                    }
                 }
             });
 
@@ -364,10 +504,31 @@
                 }
 
                 const key = note.dataset.comandaNote;
+                const value = note.value.slice(0, 500);
                 updateItem(key, (next, current) => {
-                    next.set(key, { ...current, notes: note.value.slice(0, 500) });
+                    next.set(key, { ...current, notes: value });
                 });
                 rotateKey();
+                const line = note.closest('[data-comanda-line]');
+                if (line) {
+                    syncQuickNotes(line, value);
+                }
+            });
+        }
+
+        if (tableSelect) {
+            tableSelect.addEventListener('change', () => {
+                if (barTable) {
+                    barTable.value = tableSelect.value;
+                }
+            });
+        }
+
+        if (barTable) {
+            barTable.addEventListener('change', () => {
+                if (tableSelect) {
+                    tableSelect.value = barTable.value;
+                }
             });
         }
 
@@ -410,6 +571,9 @@
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Enviando...';
             }
+            if (barSubmit) {
+                barSubmit.disabled = true;
+            }
 
             try {
                 const response = await fetch(url, {
@@ -449,11 +613,17 @@
                 closeDialog();
                 showToast((data && data.message) || 'Comanda enviada a cocina.');
             } catch (error) {
+                if (!dialog.open && typeof dialog.showModal === 'function') {
+                    openDialog();
+                }
                 showError(error instanceof Error ? error.message : 'No se pudo enviar la comanda.');
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;
                     submitBtn.textContent = previousLabel;
+                }
+                if (barSubmit) {
+                    barSubmit.disabled = false;
                 }
             }
         });
