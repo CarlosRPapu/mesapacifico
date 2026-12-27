@@ -403,3 +403,50 @@ body.has-comanda-bar .shell{padding-bottom:220px}
  .sales-bar-track{height:138px}
  .sales-access-grid{grid-template-columns:1fr 1fr}
 }
+.push-card{display:grid;gap:12px;margin-bottom:12px;border-color:rgba(15,143,131,.28);background:linear-gradient(160deg,#10201d,#0b1614);overflow:hidden}
+.push-card [hidden]{display:none!important}
+.push-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.push-heading{display:grid;gap:4px;min-width:0;flex:1 1 190px}
+.push-title{margin:0;font-size:1rem;line-height:1.25;color:var(--text)}
+.push-subtitle{margin:0;font-size:.76rem;line-height:1.45;color:var(--muted)}
+.push-status-badge{display:inline-flex;align-items:center;gap:6px;min-height:28px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#0d1816;color:var(--muted);font-size:.68rem;font-weight:800;line-height:1.2;white-space:normal}
+.push-status-badge::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.push-status-badge[data-tone="success"]{border-color:#1f5b52;background:#0f302b;color:#9be7dc}
+.push-status-badge[data-tone="warning"]{border-color:#5a4a24;background:#2b2414;color:var(--gold)}
+.push-status-badge[data-tone="danger"]{border-color:#5b2b2c;background:#2a1617;color:#ffb9bc}
+.push-summary{margin:0;font-size:.82rem;line-height:1.45;color:var(--text)}
+.push-detail{margin:0;padding:10px 12px;border:1px solid #17302b;border-radius:12px;background:#0a1513;font-size:.72rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.push-feedback{margin:0;padding:9px 11px;border-radius:11px;background:#0f302b;border:1px solid #1f5b52;font-size:.76rem;line-height:1.4;color:#c9f3ec;overflow-wrap:anywhere}
+.push-feedback.is-error{background:#2a1617;border-color:#5b2b2c;color:#ffc2c4}
+.push-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.push-actions .btn{min-height:44px;justify-content:center}
+.push-actions [data-push-enable]{flex:1 1 190px}
+.push-links{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding-top:2px}
+.push-link{appearance:none;border:0;background:transparent;color:#9be7dc;font:inherit;font-size:.74rem;font-weight:800;padding:8px 2px;min-height:36px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;border-radius:6px}
+.push-link:hover{color:#d9fff8}
+.push-link:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.push-link[disabled]{opacity:.5;cursor:not-allowed;text-decoration:none}
+.list-item-button{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.list-item-button:hover,.list-item-button:focus-visible{background:#101e1b;outline:none}
+.list-item-button:focus-visible{box-shadow:inset 0 0 0 2px var(--teal)}
+.support-dialog{width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 40px);overflow:auto}
+.support-intro{margin:0 0 14px;line-height:1.5}
+.support-guide{display:grid;gap:8px;margin-bottom:16px}
+.support-subtitle{margin:0;font-size:.74rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.support-topic{border:1px solid var(--line);border-radius:12px;background:#0b1513;padding:0 12px}
+.support-topic summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;font-weight:800;font-size:.82rem}
+.support-topic summary::-webkit-details-marker{display:none}
+.support-topic summary::after{content:"+";color:var(--gold);font-weight:900}
+.support-topic[open] summary::after{content:"−"}
+.support-topic p{margin:0 0 12px;font-size:.78rem;line-height:1.5;color:var(--muted)}
+.support-contact{display:grid;gap:9px;padding-top:14px;border-top:1px solid var(--line)}
+.support-contact p{margin:0;font-size:.78rem;line-height:1.5;color:var(--muted)}
+.support-whatsapp{text-decoration:none;min-height:44px}
+.support-unavailable{padding:10px 12px;border:1px solid #4b3e22;border-radius:12px;background:#17150e;color:var(--gold)!important}
+@media(max-width:639px){
+ .push-card{padding:14px;gap:11px}
+ .push-actions{display:grid;grid-template-columns:1fr}
+ .push-actions .btn{width:100%;flex:none}
+ .push-status-badge{max-width:100%;justify-content:flex-start}
+ .push-links{gap:4px 12px}
+}

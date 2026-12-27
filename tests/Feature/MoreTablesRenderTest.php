@@ -37,6 +37,30 @@ class MoreTablesRenderTest extends TestCase
         $this->assertSame($restaurant->id, $table->restaurant_id);
     }
 
+    public function test_more_page_renders_push_controls_and_functional_support_panel(): void
+    {
+        config([
+            'services.whatsapp.sales_whatsapp' => '573001234567',
+            'webpush.vapid.public_key' => 'test-public-key',
+            'webpush.vapid.private_key' => 'test-private-key',
+        ]);
+
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'restaurante@demo.test')->firstOrFail();
+
+        $this->actingAs($user)->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
+            ->get(route('restaurant.more'))
+            ->assertOk()
+            ->assertSee('Notificaciones push')
+            ->assertSee('Activar notificaciones')
+            ->assertSee('data-push-enable', false)
+            ->assertSee('Enviar prueba')
+            ->assertSee('data-support-open', false)
+            ->assertSee('id="supportDialog"', false)
+            ->assertSee('Guía rápida')
+            ->assertSee('https://wa.me/573001234567?text=', false);
+    }
+
     public function test_owner_can_save_evolution_configuration_and_api_key_is_encrypted(): void
     {
         $this->seed(DatabaseSeeder::class);

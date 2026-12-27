@@ -59,6 +59,7 @@ class PushNotificationService
             'hasSubscription' => $subscriptions->isNotEmpty(),
             'subscriptions' => $subscriptions->map(fn (PushSubscription $subscription): array => [
                 'id' => $subscription->id,
+                'endpoint' => $subscription->endpoint,
                 'role' => $subscription->role,
                 'tenant_id' => $subscription->tenant_id,
                 'created_at' => $subscription->created_at?->toIso8601String(),

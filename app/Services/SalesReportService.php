@@ -464,7 +464,7 @@ class SalesReportService
             ->get(['id', 'status', 'total', 'created_at']);
 
         $activeDays = $historySold->map(fn (Order $order) => $order->created_at->toDateString())->unique()->count();
-        $isDemo = str_contains(Str::lower((string) ($restaurant->business?->slug ?? '')), 'demo');
+        $isDemo = (bool) $restaurant->business?->isDemo();
         $isInitial = $isDemo || $activeDays < 14;
 
         $effectiveTo = $to->copy()->endOfDay()->gt($now) ? $now->copy() : $to->copy()->endOfDay();

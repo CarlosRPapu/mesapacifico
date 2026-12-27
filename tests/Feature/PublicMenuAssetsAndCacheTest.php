@@ -234,7 +234,7 @@ class PublicMenuAssetsAndCacheTest extends TestCase
     {
         $sw = (string) file_get_contents(public_path('sw.js'));
 
-        $this->assertStringContainsString("const VERSION = 'v9';", $sw);
+        $this->assertStringContainsString("const VERSION = 'v10';", $sw);
         $this->assertStringContainsString('mesapacifico-', $sw);
         $this->assertStringContainsString('phygital-', $sw);
         $this->assertStringContainsString("const PUBLIC_EXACT = ['/', '/solicitar', '/prueba-gratis'", $sw);
@@ -245,7 +245,7 @@ class PublicMenuAssetsAndCacheTest extends TestCase
         $this->assertStringContainsString('self.skipWaiting()', $sw);
 
         $pwa = (string) file_get_contents(public_path('js/pwa.js'));
-        $this->assertStringContainsString("register('/sw.js',{updateViaCache:'none'})", $pwa);
+        $this->assertStringContainsString("register('/sw.js', { updateViaCache: 'none' })", $pwa);
         $this->assertStringContainsString('visibilitychange', $pwa);
 
         $htaccess = (string) file_get_contents(public_path('.htaccess'));

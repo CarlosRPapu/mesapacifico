@@ -13,6 +13,12 @@ class Business extends Model
     public function subscriptions(){ return $this->hasMany(Subscription::class); }
     public function payments(){ return $this->hasMany(Payment::class); }
     public function events(){ return $this->hasMany(TenantEvent::class); }
+
+    public function isDemo(): bool
+    {
+        return str_contains(Str::lower((string) ($this->slug ?? '')), 'demo');
+    }
+
     public function hasActiveService(): bool
     {
         if (!$this->active) return false;

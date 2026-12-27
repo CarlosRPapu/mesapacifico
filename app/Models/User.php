@@ -67,6 +67,20 @@ class User extends Authenticatable
         return $this->active && $this->hasRole(...self::SETTINGS_ROLES);
     }
 
+    /** Puede disparar una notificación push de prueba a sus dispositivos. */
+    public function canSendPushTest(): bool
+    {
+        if (! $this->active) {
+            return false;
+        }
+
+        if ($this->hasRole(self::ROLE_SUPERADMIN, self::ROLE_OWNER)) {
+            return true;
+        }
+
+        return (bool) $this->business?->isDemo();
+    }
+
     public function canManageUsers(): bool
     {
         return $this->active && $this->hasRole(...self::SETTINGS_ROLES);

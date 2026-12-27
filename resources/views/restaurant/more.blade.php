@@ -3,7 +3,14 @@
 @section('title', 'Más')
 
 @section('content')
-    @php($submitted = old('form_id'))
+    @php
+        $submitted = old('form_id');
+        $supportWhatsapp = preg_replace('/\D+/', '', (string) config('services.whatsapp.sales_whatsapp', '573000000000')) ?? '';
+        $supportWhatsappAvailable = $supportWhatsapp !== '' && $supportWhatsapp !== '573000000000';
+        $supportWhatsappUrl = $supportWhatsappAvailable
+            ? 'https://wa.me/'.$supportWhatsapp.'?text='.rawurlencode('Hola Mesa Pacífico, necesito ayuda con el panel del restaurante.')
+            : null;
+    @endphp
     <div class="topbar">
         <div>
             <div class="eyebrow">Configuración</div>
@@ -1284,6 +1291,50 @@
             </form>
         </dialog>
 
+        <dialog class="modal support-dialog" id="supportDialog" aria-labelledby="supportDialogTitle">
+            <div class="modal-head">
+                <div>
+                    <div class="eyebrow">Ayuda</div>
+                    <h2 class="section-title" id="supportDialogTitle">Soporte</h2>
+                </div>
+                <button class="modal-x" type="button" data-support-close aria-label="Cerrar">×</button>
+            </div>
+
+            <p class="small muted support-intro">Resuelve las dudas más comunes o escríbenos si necesitas acompañamiento.</p>
+
+            <section class="support-guide" aria-labelledby="supportGuideTitle">
+                <h3 class="support-subtitle" id="supportGuideTitle">Guía rápida</h3>
+                <details class="support-topic">
+                    <summary>Pedidos y mesas</summary>
+                    <p>En Pedidos crea u abre una mesa, agrega los productos y envía la comanda. Los pedidos a domicilio se gestionan desde la misma sección.</p>
+                </details>
+                <details class="support-topic">
+                    <summary>Cocina y comandas</summary>
+                    <p>Las comandas enviadas aparecen en Cocina. Allí se marcan en preparación y listas para avisar al mesero o al domiciliario.</p>
+                </details>
+                <details class="support-topic">
+                    <summary>Cobro y cierre</summary>
+                    <p>Desde Pedidos abre el pedido, revisa los productos y registra el pago con los medios configurados. Después deja la mesa libre.</p>
+                </details>
+                <details class="support-topic">
+                    <summary>Notificaciones push</summary>
+                    <p>Activa las notificaciones en cada dispositivo desde esta pantalla. Si no aparecen, pulsa «Actualizar estado» y revisa el permiso del navegador.</p>
+                </details>
+            </section>
+
+            <section class="support-contact" aria-labelledby="supportContactTitle">
+                <h3 class="support-subtitle" id="supportContactTitle">¿Necesitas más ayuda?</h3>
+                @if($supportWhatsappUrl)
+                    <p>Escríbenos por WhatsApp y cuéntanos qué estás intentando hacer.</p>
+                    <a class="btn btn-primary btn-block support-whatsapp" href="{{ $supportWhatsappUrl }}" target="_blank" rel="noopener">
+                        Escribir por WhatsApp
+                    </a>
+                @else
+                    <p class="support-unavailable" role="status">El contacto por WhatsApp no está disponible en este momento. Intenta nuevamente más tarde o pide ayuda al administrador del negocio.</p>
+                @endif
+            </section>
+        </dialog>
+
         <div class="list-item">
             <div>
                 <a href="{{ route('restaurant.plan') }}"><strong>Mi plan</strong></a>
@@ -1303,13 +1354,13 @@
             <span>›</span>
         </div>
 
-        <div class="list-item">
+        <button class="list-item list-item-button" type="button" data-support-open aria-haspopup="dialog" aria-controls="supportDialog">
             <div>
                 <strong>Soporte</strong>
-                <div class="small muted">Ayuda para el uso diario.</div>
+                <div class="small muted">Guía rápida y contacto de ayuda.</div>
             </div>
             <span>›</span>
-        </div>
+        </button>
 
         <div class="list-item">
             <div>
@@ -1482,6 +1533,29 @@ dialog.modal{max-height:calc(100vh - 40px);overflow:auto}
             document.getElementById('staffDeleteSubmit').disabled = !enabled;
         });
     }
+})();
+</script>
+@endpush
+
+@push('scripts')
+<script>
+(() => {
+    const dialog = document.getElementById('supportDialog');
+    if (!dialog) return;
+
+    document.addEventListener('click', event => {
+        const trigger = event.target.closest('[data-support-open]');
+        if (trigger) {
+            if (typeof dialog.showModal === 'function') dialog.showModal();
+            else dialog.setAttribute('open', '');
+            return;
+        }
+
+        if (event.target.closest('[data-support-close]') || event.target === dialog) {
+            if (typeof dialog.close === 'function') dialog.close();
+            else dialog.removeAttribute('open');
+        }
+    });
 })();
 </script>
 @endpush

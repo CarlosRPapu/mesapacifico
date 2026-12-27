@@ -79,6 +79,14 @@ class PushController extends Controller
     {
         $user = $request->user();
 
+        if (! $user->canSendPushTest()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'No tienes permiso para enviar notificaciones de prueba.',
+                'errors' => ['No tienes permiso para enviar notificaciones de prueba.'],
+            ], 403);
+        }
+
         if (! $this->push->isConfigured()) {
             return response()->json([
                 'ok' => false,
@@ -123,6 +131,7 @@ class PushController extends Controller
 
         return [
             'id' => $subscription->id,
+            'endpoint' => $subscription->endpoint,
             'role' => $subscription->role,
             'tenant_id' => $subscription->tenant_id,
             'created_at' => $subscription->created_at?->toIso8601String(),

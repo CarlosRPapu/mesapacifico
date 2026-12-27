@@ -104,7 +104,7 @@ class PushNotificationsTest extends TestCase
     {
         $restaurant = $this->makeRestaurant();
         $owner = $this->makeUser($restaurant, User::ROLE_OWNER);
-        $this->makeSubscription($owner);
+        $subscription = $this->makeSubscription($owner);
 
         $response = $this->actingAs($owner)
             ->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
@@ -115,6 +115,7 @@ class PushNotificationsTest extends TestCase
             ->assertJsonPath('status.publicKey', 'test-public-key')
             ->assertJsonPath('status.subscriptionCount', 1)
             ->assertJsonPath('status.hasSubscription', true)
+            ->assertJsonPath('status.subscriptions.0.endpoint', $subscription->endpoint)
             ->assertJsonPath('status.subscriptions.0.role', User::ROLE_OWNER)
             ->assertJsonPath('status.subscriptions.0.tenant_id', $restaurant->business_id)
             ->assertJsonPath('status.subscriptions.0.active', true);
@@ -321,6 +322,63 @@ class PushNotificationsTest extends TestCase
 
         $this->assertNotNull($subscription->fresh()->last_success_at);
         $this->assertNull($subscription->fresh()->last_error);
+    }
+
+    public function test_test_endpoint_is_forbidden_for_operational_roles_without_demo_access(): void
+    {
+        Notification::fake();
+
+        $restaurant = $this->makeRestaurant();
+        $cashier = $this->makeUser($restaurant, User::ROLE_CASHIER);
+        $this->makeSubscription($cashier);
+
+        $this->actingAs($cashier)
+            ->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
+            ->postJson(route('push.test'))
+            ->assertForbidden();
+
+        Notification::assertNotSentTo($cashier, BusinessPushNotification::class);
+    }
+
+    public function test_only_owner_superadmin_or_demo_business_can_send_push_tests(): void
+    {
+        $restaurant = $this->makeRestaurant();
+        $owner = $this->makeUser($restaurant, User::ROLE_OWNER);
+        $cashier = $this->makeUser($restaurant, User::ROLE_CASHIER);
+
+        $demoRestaurant = $this->makeRestaurant('Demo Restaurante');
+        $demoCashier = $this->makeUser($demoRestaurant, User::ROLE_CASHIER);
+
+        $root = User::query()->create([
+            'name' => 'Root',
+            'email' => 'root-'.uniqid().'@example.com',
+            'password' => 'secret-password',
+            'pin_hash' => Hash::make('0000'),
+            'role' => User::ROLE_SUPERADMIN,
+            'active' => true,
+        ]);
+
+        $this->assertTrue($owner->canSendPushTest());
+        $this->assertTrue($root->canSendPushTest());
+        $this->assertTrue($demoCashier->canSendPushTest());
+        $this->assertFalse($cashier->canSendPushTest());
+        $this->assertTrue($demoRestaurant->business->isDemo());
+        $this->assertFalse($restaurant->business->isDemo());
+    }
+
+    public function test_test_button_is_hidden_for_operational_roles_on_account_page(): void
+    {
+        $restaurant = $this->makeRestaurant();
+        $cashier = $this->makeUser($restaurant, User::ROLE_CASHIER);
+
+        $this->actingAs($cashier)
+            ->withSession(['pin_verified' => true, 'pin_verified_at' => now()->timestamp])
+            ->get(route('account.edit'))
+            ->assertOk()
+            ->assertSee('data-push-card', false)
+            ->assertSee('Activar notificaciones')
+            ->assertDontSee('data-push-test', false)
+            ->assertDontSee('Enviar prueba');
     }
 
     public function test_test_endpoint_reports_failure_and_requires_configuration_and_subscription(): void
