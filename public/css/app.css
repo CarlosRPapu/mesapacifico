@@ -451,3 +451,15 @@ body.has-comanda-bar .shell{padding-bottom:220px}
  .push-status-badge{max-width:100%;justify-content:flex-start}
  .push-links{gap:4px 12px}
 }
+/* Banner de instalacion compacto */
+.install-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;padding:10px 12px;border-radius:16px}
+.install-copy{display:grid;gap:2px;min-width:0}
+.install-banner strong{font-size:.86rem;line-height:1.25}
+.install-banner p{margin:0;font-size:.72rem;line-height:1.35}
+.install-action{flex:0 0 auto;min-height:38px;padding:8px 13px;border-radius:12px;font-size:.78rem;white-space:nowrap}
+@media(max-width:480px){
+ .install-banner{padding:9px 10px;gap:8px}
+ .install-banner strong{font-size:.82rem}
+ .install-banner p{font-size:.68rem}
+ .install-action{min-height:36px;padding:7px 11px;font-size:.74rem}
+}

@@ -19,13 +19,13 @@
     </div>
 
     <div class="install-banner">
-        <strong>Instala la aplicación del restaurante</strong>
-        <p class="small muted">Ábrela desde un icono, como cualquier app.</p>
-        <div class="inline">
-            <button class="btn btn-primary" data-install-app onclick="installRestaurantApp()">
-                Instalar aplicación
-            </button>
+        <div class="install-copy">
+            <strong>Instala la aplicación</strong>
+            <p class="small muted">Ábrela desde un icono.</p>
         </div>
+        <button class="btn btn-primary install-action" type="button" data-install-app onclick="installRestaurantApp()" aria-label="Instalar aplicación del restaurante">
+            Instalar
+        </button>
     </div>
 
     @if(auth()->user()->hasRole('owner'))
