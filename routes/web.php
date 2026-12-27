@@ -250,6 +250,8 @@ Route::middleware('auth')->group(function () {
         Route::delete('/combos/{combo}', [ComboController::class, 'destroy'])->name('restaurant.combos.destroy');
 
         Route::get('/ventas', [SalesController::class, 'index'])->name('restaurant.sales');
+        Route::get('/ventas/exportar/pdf', [SalesController::class, 'exportPdf'])->name('restaurant.sales.export.pdf');
+        Route::get('/ventas/exportar/excel', [SalesController::class, 'exportCsv'])->name('restaurant.sales.export.excel');
         Route::get('/mas', MoreController::class)->name('restaurant.more');
         Route::post('/categorias', [SetupController::class, 'category'])->name('restaurant.categories.store');
         Route::post('/mesas', [SetupController::class, 'table'])->name('restaurant.tables.store');
