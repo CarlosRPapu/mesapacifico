@@ -127,7 +127,7 @@ class TableSessionService
             : null;
 
         try {
-            return DB::transaction(function () use ($table, $data, $idempotencyKey, $origin, $dinerAlias, $guestToken, $sessionToken, $confirmedBy): array {
+            $result = DB::transaction(function () use ($table, $data, $idempotencyKey, $origin, $dinerAlias, $guestToken, $sessionToken, $confirmedBy): array {
                 $freshTable = RestaurantTable::query()
                     ->with('restaurant')
                     ->whereKey($table->id)
@@ -178,6 +178,7 @@ class TableSessionService
                 $order = $this->orders->createDineIn($restaurant, $freshTable, $orderData, [
                     'idempotency_key' => $orderKey,
                     'source' => 'web',
+                    'notify_push' => false,
                     'note' => 'Comanda de mesa '.$freshTable->name.' · Ronda #'.$roundNumber,
                     'customer_name' => $dinerAlias !== '' ? $dinerAlias : null,
                 ]);
@@ -235,6 +236,16 @@ class TableSessionService
                     'created' => true,
                 ];
             });
+
+            if (($result['created'] ?? false) && isset($result['round']) && $result['round'] instanceof OrderRound) {
+                try {
+                    app(PushNotificationService::class)->notifyRoundCreated($result['round']);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
+
+            return $result;
         } catch (QueryException $e) {
             if ($this->isUniqueConstraintViolation($e)) {
                 $existing = $this->findRoundByKey($idempotencyKey);

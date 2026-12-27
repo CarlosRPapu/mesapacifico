@@ -11,5 +11,6 @@
     </div>
     <a class="btn btn-secondary" href="{{ $user->role === 'owner' ? route('restaurant.more') : route('restaurant.orders') }}">Volver</a>
 </div>
+@include('partials.push-card')
 @include('account._form', ['user' => $user])
 @endsection

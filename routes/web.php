@@ -191,7 +191,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/pedidos/poll', [OrderController::class, 'poll'])->name('restaurant.orders.poll');
         Route::patch('/pedidos/{order}', [OrderController::class, 'update'])->name('restaurant.orders.update');
         Route::get('/push/public-key', [PushController::class, 'publicKey'])->name('push.key');
+        Route::get('/push/status', [PushController::class, 'status'])->name('push.status');
         Route::post('/push/subscription', [PushController::class, 'store'])->name('push.store');
+        Route::delete('/push/subscription', [PushController::class, 'destroy'])->name('push.destroy');
+        Route::post('/push/test', [PushController::class, 'test'])->middleware('throttle:6,1')->name('push.test');
     });
 
     // Menú de solo lectura para el mesero; el dueño y el cajero operan la

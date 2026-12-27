@@ -18,11 +18,10 @@
             <button class="btn btn-primary" data-install-app onclick="installRestaurantApp()">
                 Instalar aplicación
             </button>
-            <button class="btn btn-secondary" onclick="enablePush()">
-                Activar avisos de pedidos
-            </button>
         </div>
     </div>
+
+    @include('partials.push-card')
 
     @if(auth()->user()->hasRole('owner'))
         <div class="card" style="margin-bottom:12px">

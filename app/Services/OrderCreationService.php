@@ -42,23 +42,25 @@ class OrderCreationService
         private WhatsAppNotificationService $whatsappService,
         private PaymentProofService $paymentProofs,
         private OrderPricingService $pricing,
+        private PushNotificationService $push,
     ) {}
 
     /**
      * Crea un pedido para consumir en mesa (o retiro en local cuando no hay mesa).
      *
      * @param  array{items: array, notes?: ?string, customer_phone?: ?string}  $data
-     * @param  array{idempotency_key?: ?string, notify_owner?: bool, source?: string, note?: string, customer_name?: ?string}  $options
+     * @param  array{idempotency_key?: ?string, notify_owner?: bool, notify_push?: bool, source?: string, note?: string, customer_name?: ?string}  $options
      */
     public function createDineIn(Restaurant $restaurant, ?RestaurantTable $table, array $data, array $options = []): Order
     {
         $idempotencyKey = trim((string) ($options['idempotency_key'] ?? ($data['idempotency_key'] ?? '')));
         $notifyOwner = (bool) ($options['notify_owner'] ?? true);
+        $notifyPush = (bool) ($options['notify_push'] ?? true);
         $source = $this->normalizeSource($options['source'] ?? null);
         $note = trim((string) ($options['note'] ?? 'Pedido dine_in por token de mesa.')) ?: 'Pedido dine_in por token de mesa.';
         $customerName = $options['customer_name'] ?? null;
 
-        return DB::transaction(function () use ($restaurant, $table, $data, $idempotencyKey, $notifyOwner, $source, $note, $customerName): Order {
+        return DB::transaction(function () use ($restaurant, $table, $data, $idempotencyKey, $notifyOwner, $notifyPush, $source, $note, $customerName): Order {
             if ($idempotencyKey !== '') {
                 $existing = $this->findExisting($restaurant, self::ORDER_TYPE_DINE_IN, $idempotencyKey);
 
@@ -88,6 +90,7 @@ class OrderCreationService
                 ],
                 $idempotencyKey !== '' ? $idempotencyKey : null,
                 $notifyOwner,
+                $notifyPush,
             );
         });
     }
@@ -96,16 +99,17 @@ class OrderCreationService
      * Crea un pedido a domicilio.
      *
      * @param  array{items: array, zone_id: int|string, customer_name: string, customer_phone: string, customer_address: string, notes?: ?string, idempotency_key?: ?string}  $data
-     * @param  array{notify_owner?: bool, source?: string}  $options
+     * @param  array{notify_owner?: bool, notify_push?: bool, source?: string}  $options
      */
     public function createDelivery(Restaurant $restaurant, array $data, array $options = []): Order
     {
         $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ($options['idempotency_key'] ?? '')));
         $notifyOwner = (bool) ($options['notify_owner'] ?? true);
+        $notifyPush = (bool) ($options['notify_push'] ?? true);
         $source = $this->normalizeSource($options['source'] ?? null);
         $requireLocation = (bool) ($options['require_location'] ?? false);
 
-        return DB::transaction(function () use ($restaurant, $data, $idempotencyKey, $notifyOwner, $source, $requireLocation): Order {
+        return DB::transaction(function () use ($restaurant, $data, $idempotencyKey, $notifyOwner, $notifyPush, $source, $requireLocation): Order {
             if ($idempotencyKey !== '') {
                 $existing = $this->findExisting($restaurant, self::ORDER_TYPE_DELIVERY, $idempotencyKey);
 
@@ -152,6 +156,7 @@ class OrderCreationService
                 ],
                 $idempotencyKey,
                 $notifyOwner,
+                $notifyPush,
             );
         });
     }
@@ -314,6 +319,7 @@ class OrderCreationService
         array $context,
         ?string $idempotencyKey,
         bool $notifyOwner,
+        bool $notifyPush = true,
     ): Order {
         $pricing = $this->validatedLines(
             $restaurant,
@@ -404,6 +410,14 @@ class OrderCreationService
         $order->setRelation('zone', $context['zone']);
         $order->load(['items', 'table']);
         $order->loadMissing(['restaurant', 'zone', 'table']);
+
+        if ($notifyPush && $order->wasRecentlyCreated) {
+            try {
+                $this->push->notifyOrderCreated($order);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         if ($notifyOwner && $orderType === self::ORDER_TYPE_DELIVERY) {
             try {

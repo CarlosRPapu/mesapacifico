@@ -1,4 +1,4 @@
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = `mesapacifico-${VERSION}`;
 const LEGACY_PREFIXES = ['mesapacifico-', 'phygital-'];
 const PRECACHE = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
@@ -150,19 +150,25 @@ self.addEventListener('fetch', event => {
 });
 
 self.addEventListener('push', event => {
-  let data = { title: 'Nuevo pedido', body: 'Tienes un nuevo pedido.', data: { url: '/app/pedidos' } };
+  let data = { title: 'Nuevo pedido', body: 'Tienes un nuevo pedido.', data: { url: '/app/operacion/pedidos' } };
   try { data = { ...data, ...event.data.json() }; } catch (_) {}
-  event.waitUntil(self.registration.showNotification(data.title, {
-    body: data.body,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    data: data.data || { url: '/app/pedidos' },
+
+  const payload = data.data && typeof data.data === 'object' ? data.data : {};
+  const url = payload.url || data.url || '/app/operacion/pedidos';
+
+  event.waitUntil(self.registration.showNotification(data.title || 'Nuevo pedido', {
+    body: data.body || 'Tienes un nuevo pedido.',
+    icon: data.icon || '/icons/icon-192.png',
+    badge: data.badge || '/icons/icon-192.png',
+    tag: data.tag || payload.tag || undefined,
+    renotify: Boolean(data.renotify ?? data.tag ?? payload.tag),
+    data: { ...payload, url },
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = event.notification.data?.url || '/app/pedidos';
+  const url = event.notification.data?.url || '/app/operacion/pedidos';
   event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const client of list) {
       if ('focus' in client) {

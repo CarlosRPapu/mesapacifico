@@ -5,7 +5,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Combo;
 use App\Models\Order;
-use App\Notifications\NewOrderNotification;
 use App\Services\OrderCreationService;
 use App\Services\OrderPricingService;
 use App\Services\PaymentMethodsService;
@@ -196,9 +195,6 @@ class MenuController extends Controller
             'note'=>'Pedido enviado por el cliente.',
         ]);
 
-        foreach($business->users()->where('active',true)->whereIn('role',['owner','cashier','waiter','kitchen','delivery'])->get() as $user){
-            try { $user->notify(new NewOrderNotification($order)); } catch (\Throwable $e) { report($e); }
-        }
         return response()->json(['ok'=>true,'token'=>$order->tracking_token,'url'=>route('public.order.track',$order->tracking_token)]);
     }
 

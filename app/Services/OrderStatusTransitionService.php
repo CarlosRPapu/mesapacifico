@@ -77,6 +77,12 @@ class OrderStatusTransitionService
             $updates[$timestampField] = now();
         }
 
+        $wasReady = (string) $order->status === 'ready';
+
         $order->update($updates);
+
+        if ($status === 'ready' && ! $wasReady) {
+            app(PushNotificationService::class)->notifyOrderReady($order);
+        }
     }
 }
