@@ -403,12 +403,13 @@ body.has-comanda-bar .shell{padding-bottom:220px}
  .sales-bar-track{height:138px}
  .sales-access-grid{grid-template-columns:1fr 1fr}
 }
-.push-card{display:grid;gap:12px;margin-bottom:12px;border-color:rgba(15,143,131,.28);background:linear-gradient(160deg,#10201d,#0b1614);overflow:hidden}
+.push-card{display:block;margin-bottom:12px;border-color:rgba(15,143,131,.28);background:linear-gradient(160deg,#10201d,#0b1614);overflow:hidden}
+.more-panel .push-card{margin-bottom:0}
 .push-card [hidden]{display:none!important}
+.push-toggle{list-style-position:inside}
+.push-body{display:grid;gap:12px;margin-top:12px}
 .push-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.push-heading{display:grid;gap:4px;min-width:0;flex:1 1 190px}
-.push-title{margin:0;font-size:1rem;line-height:1.25;color:var(--text)}
-.push-subtitle{margin:0;font-size:.76rem;line-height:1.45;color:var(--muted)}
+.push-subtitle{margin:0;font-size:.76rem;line-height:1.45;color:var(--muted);flex:1 1 190px}
 .push-status-badge{display:inline-flex;align-items:center;gap:6px;min-height:28px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#0d1816;color:var(--muted);font-size:.68rem;font-weight:800;line-height:1.2;white-space:normal}
 .push-status-badge::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .push-status-badge[data-tone="success"]{border-color:#1f5b52;background:#0f302b;color:#9be7dc}

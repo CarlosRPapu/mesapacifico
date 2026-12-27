@@ -52,6 +52,8 @@ class MoreTablesRenderTest extends TestCase
             ->get(route('restaurant.more'))
             ->assertOk()
             ->assertSee('Notificaciones push')
+            ->assertSee('<details class="card push-card"', false)
+            ->assertSee('id="pushCardTitle"', false)
             ->assertSee('Activar notificaciones')
             ->assertSee('data-push-enable', false)
             ->assertSee('Enviar prueba')

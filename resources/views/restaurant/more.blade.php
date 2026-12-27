@@ -28,8 +28,6 @@
         </div>
     </div>
 
-    @include('partials.push-card')
-
     @if(auth()->user()->hasRole('owner'))
         <div class="card" style="margin-bottom:12px">
             <div class="inline" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -112,6 +110,8 @@
     <div class="spacer"></div>
 
     <div class="list more-panel">
+        @include('partials.push-card')
+
         @if(auth()->user()->hasRole('owner'))
             @php($palettes = \App\Support\RestaurantTheme::palettes())
             @php($activePalette = \App\Support\RestaurantTheme::normalize($submitted === 'appearance' ? old('theme_palette') : ($r?->theme_palette ?? null)))
