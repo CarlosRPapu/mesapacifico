@@ -30,9 +30,17 @@ done
 rsync -a "$APP_DIR/public/sw.js" "$PUBLIC_HTML/sw.js"
 rsync -a "$APP_DIR/public/manifest.webmanifest" "$PUBLIC_HTML/manifest.webmanifest"
 
+echo "Limpiando cachés..."
+php artisan optimize:clear
+
+echo "Verificando claves VAPID..."
+if ! grep -Eq '^VAPID_PUBLIC_KEY=.+' .env || ! grep -Eq '^VAPID_PRIVATE_KEY=.+' .env; then
+  echo "Generando claves VAPID en .env..."
+  php artisan webpush:vapid --force --no-interaction
+fi
+
 echo "Ejecutando migraciones y optimizando cachés..."
 php artisan migrate --force
-php artisan optimize:clear
 php artisan optimize
 
 echo "Despliegue completado."
