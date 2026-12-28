@@ -5,6 +5,7 @@ namespace App\Services\AI;
 use App\Models\Order;
 use App\Models\Restaurant;
 use App\Services\WhatsAppNotificationService;
+use App\Support\ChatMessageNormalizer;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -584,17 +585,7 @@ class WhatsAppAiResponder
 
     private function isControlReply(string $message): bool
     {
-        $normalized = Str::lower(Str::ascii(trim($message)));
-        $normalized = trim(preg_replace('/[^a-z0-9 ]+/', ' ', $normalized) ?? $normalized);
-        $normalized = trim(preg_replace('/\s+/', ' ', $normalized) ?? $normalized);
-
-        return in_array($normalized, [
-            'no', 'si', 'ok', 'okay', 'okey', 'dale', 'confirmo', 'confirmado', 'confirmar', 'listo', 'de una',
-            'nada', 'nada mas', 'solo eso', 'solo con eso', 'eso es todo', 'es todo', 'seria todo',
-            'no gracias', 'asi esta bien', 'esta bien', 'suficiente', 'con eso',
-            'no nada mas', 'no solo eso', 'no eso es todo', 'nada mas gracias',
-            'eso es todo gracias', 'solo eso gracias',
-        ], true);
+        return ChatMessageNormalizer::isControlReply($message);
     }
 
     /**

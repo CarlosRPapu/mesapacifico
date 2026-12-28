@@ -14,6 +14,7 @@ use App\Services\OrderPricingService;
 use App\Services\PaymentMethodsService;
 use App\Services\PaymentProofService;
 use App\Services\WhatsAppNotificationService;
+use App\Support\ChatMessageNormalizer;
 use App\Support\CustomerName;
 use App\Support\PublicUrl;
 use Illuminate\Support\Facades\Http;
@@ -333,7 +334,7 @@ class WhatsAppConversationManager
 
         // Después de crear el pedido, un "ok", "gracias" o "pago confirmado"
         // no debe reabrir el resumen ni volver a pedir validación.
-        if ($this->isCompleted($draft) && ! $this->hasOrderIntent($normalized) && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if ($this->isCompleted($draft) && ! $this->hasOrderIntent($normalized) && ! $this->hasCancelIntent($normalized)) {
             $closedText = $this->closedOrderText($draft, $parsedText, $normalized);
 
             if ($closedText !== null) {
@@ -372,10 +373,10 @@ class WhatsAppConversationManager
         $ordersAvailable = ($availability['state'] ?? 'open') === 'open';
         $availabilityNotice = $ordersAvailable ? null : (string) ($availability['notice'] ?? '');
         $generalInquiry = $isQuestion
-            || $this->containsAny($normalized, ['menu', 'carta'])
+            || ChatMessageNormalizer::isMenuRequest($normalized)
             || ($isFirstContact && ! $this->hasOrderIntent($normalized) && $draft['items'] === []);
 
-        if (! $ordersAvailable && ! $generalInquiry && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if (! $ordersAvailable && ! $generalInquiry && ! $this->hasCancelIntent($normalized)) {
             $availabilityText = (string) ($availability['message'] ?? 'Por el momento no estamos recibiendo pedidos.');
 
             // Aunque no se reciban pedidos, una solicitud humana o fuera de lo
@@ -426,7 +427,7 @@ class WhatsAppConversationManager
 
         // Ayuda breve para clientes que no entienden cómo pedir o cómo usar el
         // enlace de ubicación. No muta el borrador ni pierde el pedido en curso.
-        if ($this->isHelpRequest($normalized) && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if ($this->isHelpRequest($normalized) && ! $this->hasCancelIntent($normalized)) {
             $helpText = $this->helpText($draft);
 
             $state['draft'] = $draft;
@@ -469,7 +470,7 @@ class WhatsAppConversationManager
         $handoffNotice = null;
         $handoffReason = $this->handoffReason($normalized);
 
-        if ($handoffReason !== null && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if ($handoffReason !== null && ! $this->hasCancelIntent($normalized)) {
             $handoffNotice = $this->applyHandoff($restaurant, $draft, $handoffReason, $text);
         }
 
@@ -503,7 +504,7 @@ class WhatsAppConversationManager
             empty($draft['pending_clarification'])
             && ! $isReceiptMedia
             && ! $isQuestion
-            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+            && ! $this->hasCancelIntent($normalized)
             && ! $this->hasItemEditIntent($normalized)
             && ($draft['last_order'] === null || ! $this->hasOrderIntent($normalized))
         ) {
@@ -579,7 +580,7 @@ class WhatsAppConversationManager
             $isClarificationAnswer = $pendingClarification !== []
                 && ! $isQuestion
                 && ! $isReceiptMedia
-                && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS);
+                && ! $this->hasCancelIntent($normalized);
 
             if ($isClarificationAnswer) {
                 $resolved = $this->resolvePendingClarification($normalized, $pendingClarification, $products);
@@ -693,7 +694,7 @@ class WhatsAppConversationManager
                 && ! $isReceiptMedia
                 && ! $isQuestion
                 && ! $noMoreItems
-                && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+                && ! $this->hasCancelIntent($normalized)
                 && ! $this->hasItemEditIntent($normalized)
             ) {
                 $bareProduct = $this->bareProductNameMatch($normalized, $products);
@@ -723,7 +724,7 @@ class WhatsAppConversationManager
             // El caption de la imagen/documento no debe interpretarse como
             // plato, dirección, nombre ni como cancelación: lo que importa es
             // que llegó el comprobante.
-        } elseif ($this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        } elseif ($this->hasCancelIntent($normalized)) {
             $draft = $this->store->emptyDraft();
             $draft['last_error'] = 'Pedido cancelado por el cliente.';
         } else {
@@ -882,9 +883,47 @@ class WhatsAppConversationManager
         $requiresPaymentProof = $paymentProofsEnabled && $this->requiresPaymentProof($draft);
         $paymentReported = $this->reportsPaymentProof($normalized, $draft);
         $confirmationGiven = $this->isConfirmation($normalized);
+        $pendingFieldBefore = $this->firstMissingField($missingBefore);
+        $pendingFieldAnswered = $pendingFieldBefore !== null
+            && ! in_array($pendingFieldBefore, $missing, true);
+        $choiceRequired = ! empty($draft['confirmation_choice_required']);
+        $choiceYes = $choiceRequired && $this->isConfirmationChoiceYes($normalized, $confirmationGiven);
+        $choiceNo = $choiceRequired && ! $choiceYes && $this->isConfirmationChoiceNo($normalized);
+        $choicePending = false;
+
+        if ($choiceYes) {
+            $draft['confirmation_choice_required'] = false;
+            $confirmationGiven = true;
+        } elseif ($choiceNo) {
+            $draft['confirmation_choice_required'] = false;
+            $confirmationGiven = false;
+            $confirmationText = 'Entendido, no envié el pedido. Dime qué quieres cambiar y lo corregimos antes de confirmar.';
+        } elseif ($choiceRequired) {
+            if ($itemsChanged || $pendingFieldAnswered || $this->hasCancelIntent($normalized)) {
+                $draft['confirmation_choice_required'] = false;
+            } else {
+                $choicePending = true;
+                $confirmationGiven = false;
+                $confirmationText = $this->confirmationChoicePrompt();
+            }
+        } elseif (
+            ! $isQuestion
+            && ! $isReceiptMedia
+            && ! $requiresPaymentProof
+            && $missing === []
+            && ! $this->isCompleted($draft)
+            && ! $itemsChanged
+            && ! $pendingFieldAnswered
+            && ! $this->hasCancelIntent($normalized)
+            && ChatMessageNormalizer::isUncertain($normalized)
+        ) {
+            $draft['confirmation_choice_required'] = true;
+            $confirmationGiven = false;
+            $confirmationText = $this->confirmationChoicePrompt();
+        }
 
         // Antes de crear el pedido definitivo se muestra un resumen breve y se
-        // pide una confirmación explícita ("Sí"). Aplica a los cierres que no
+        // pide una confirmaci��n expl��cita ("S��"). Aplica a los cierres que no
         // dependen de un comprobante de pago (p. ej. efectivo o retiro).
         if (! $requiresPaymentProof && $missing === [] && ! $this->isCompleted($draft)) {
             $draft['confirmation_required'] = true;
@@ -896,6 +935,8 @@ class WhatsAppConversationManager
             && $missing === []
             && ! $this->isCompleted($draft)
             && ! $cashUnavailable
+            && ! $choicePending
+            && ! $choiceNo
             && ($requiresPaymentProof
                 ? ($paymentProofRequestedBefore && $paymentReported)
                 : $confirmationGiven);
@@ -971,10 +1012,6 @@ class WhatsAppConversationManager
         // dato que estaba pendiente. Si no lo respondió y trae intención de
         // pedido, la conversación no debe quedarse repitiendo el mismo prompt:
         // debe dejar que la IA aclare o responda.
-        $pendingFieldBefore = $this->firstMissingField($missingBefore);
-        $pendingFieldAnswered = $pendingFieldBefore !== null
-            && ! in_array($pendingFieldBefore, $missing, true);
-
         $welcomeText = null;
         $isGreeting = $this->isGreeting($normalized);
 
@@ -985,7 +1022,7 @@ class WhatsAppConversationManager
             && ! $this->isActiveDraft($draft)
             && ! $this->hasOrderIntent($normalized)
             && ! $this->looksLikeProductDetailQuestion($normalized)
-            && ! $this->containsAny($normalized, self::CANCEL_KEYWORDS)
+            && ! $this->hasCancelIntent($normalized)
             && $draft['items'] === []
         ) {
             $welcomeText = $this->welcomeText($restaurant, $context);
@@ -1791,7 +1828,8 @@ class WhatsAppConversationManager
             $matchedAlias = null;
 
             foreach ($productAliases as $alias) {
-                $position = $this->matchPosition($normalized, $alias);
+                $position = $this->matchPosition($normalized, $alias)
+                    ?? $this->fuzzyMatchPosition($normalized, $alias);
 
                 if ($position !== null) {
                     $matched = $position;
@@ -1862,7 +1900,8 @@ class WhatsAppConversationManager
             $matchedAlias = null;
 
             foreach ($comboAliases as $alias) {
-                $position = $this->matchPosition($normalized, $alias);
+                $position = $this->matchPosition($normalized, $alias)
+                    ?? $this->fuzzyMatchPosition($normalized, $alias);
 
                 if ($position !== null) {
                     $matched = $position;
@@ -3796,7 +3835,7 @@ class WhatsAppConversationManager
             return [];
         }
 
-        if ($this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if ($this->hasCancelIntent($normalized)) {
             return [];
         }
 
@@ -3843,6 +3882,25 @@ class WhatsAppConversationManager
                 }
 
                 if (preg_match('/\b'.preg_quote($word, '/').'s?\b/u', $normalized) === 1) {
+                    $tokenMatches[(int) $productId] = $product;
+
+                    break;
+                }
+
+                $threshold = mb_strlen($word) >= 8 ? 2 : 1;
+                $fuzzyMatched = false;
+
+                foreach (preg_split('/\s+/', $normalized) ?: [] as $responseToken) {
+                    if (mb_strlen($responseToken) >= 4
+                        && abs(mb_strlen($responseToken) - mb_strlen($word)) <= $threshold
+                        && levenshtein($responseToken, $word) <= $threshold) {
+                        $fuzzyMatched = true;
+
+                        break;
+                    }
+                }
+
+                if ($fuzzyMatched) {
                     $tokenMatches[(int) $productId] = $product;
 
                     break;
@@ -4061,6 +4119,15 @@ class WhatsAppConversationManager
                     && (str_starts_with($nameToken, $responseToken) || str_starts_with($responseToken, $nameToken))) {
                     $score = max($score, 10);
                 }
+
+                if (mb_strlen($responseToken) >= 4 && mb_strlen($nameToken) >= 4) {
+                    $threshold = mb_strlen($nameToken) >= 8 ? 2 : 1;
+
+                    if (abs(mb_strlen($responseToken) - mb_strlen($nameToken)) <= $threshold
+                        && levenshtein($responseToken, $nameToken) <= $threshold) {
+                        $score = max($score, 15);
+                    }
+                }
             }
         }
 
@@ -4148,7 +4215,7 @@ class WhatsAppConversationManager
             return null;
         }
 
-        if ($this->containsAny($normalized, self::CANCEL_KEYWORDS)) {
+        if ($this->hasCancelIntent($normalized)) {
             return null;
         }
 
@@ -4217,6 +4284,8 @@ class WhatsAppConversationManager
             return null;
         }
 
+        $fuzzyMatches = [];
+
         foreach ($this->aliases($products) as $productId => $productAliases) {
             if (! isset($products[$productId])) {
                 continue;
@@ -4226,18 +4295,52 @@ class WhatsAppConversationManager
                 if ($normalized === $alias) {
                     return $products[$productId];
                 }
+
+                if ($this->fuzzyWholeAliasMatch($normalized, $alias)) {
+                    $fuzzyMatches[(int) $productId] = $products[$productId];
+                }
             }
         }
 
-        return null;
+        return count($fuzzyMatches) === 1 ? reset($fuzzyMatches) : null;
+    }
+
+    private function fuzzyWholeAliasMatch(string $normalized, string $alias): bool
+    {
+        $hayTokens = explode(' ', trim($normalized));
+        $needleTokens = explode(' ', trim($alias));
+
+        if (count($hayTokens) !== count($needleTokens) || $needleTokens === ['']) {
+            return false;
+        }
+
+        foreach ($needleTokens as $index => $expected) {
+            $candidate = $hayTokens[$index] ?? '';
+
+            if ($candidate === $expected) {
+                continue;
+            }
+
+            $expectedLength = strlen($expected);
+
+            if ($expectedLength < 4) {
+                return false;
+            }
+
+            $threshold = $expectedLength >= 8 ? 2 : 1;
+
+            if (abs(strlen($candidate) - $expectedLength) > $threshold
+                || levenshtein($candidate, $expected) > $threshold) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function isNegativeItemConfirmation(string $normalized): bool
     {
-        return in_array(trim($normalized), [
-            'no', 'nop', 'nel', 'no gracias', 'no por ahora', 'mejor no', 'ahora no',
-            'dejalo', 'dejalo asi', 'no lo agregues', 'no quiero',
-        ], true);
+        return ChatMessageNormalizer::isNegative($normalized);
     }
 
     private function pendingItemConfirmationQuantity(string $normalized, int $default): ?int
@@ -4248,7 +4351,7 @@ class WhatsAppConversationManager
             return null;
         }
 
-        if (in_array($normalized, self::CONFIRMATION_KEYWORDS, true)) {
+        if ($this->isConfirmation($normalized)) {
             return $default;
         }
 
@@ -6085,28 +6188,57 @@ class WhatsAppConversationManager
 
     private function hasOrderIntent(string $normalized): bool
     {
-        return $this->containsAny($normalized, self::ORDER_INTENT_KEYWORDS);
+        return ChatMessageNormalizer::matchesAny($normalized, self::ORDER_INTENT_KEYWORDS)
+            || ChatMessageNormalizer::isOrderIntent($normalized);
+    }
+
+    private function hasCancelIntent(string $normalized): bool
+    {
+        return ChatMessageNormalizer::isCancel($normalized);
+    }
+
+    private function confirmationChoicePrompt(): string
+    {
+        return "No estoy seguro de lo que quieres hacer con tu pedido. ¿Quieres confirmarlo o prefieres corregirlo?\nResponde 1) *Sí, confirmar* o 2) *No, corregir*.";
+    }
+
+    private function isConfirmationChoiceYes(string $normalized, bool $confirmationGiven): bool
+    {
+        $normalized = trim($normalized);
+
+        if (in_array($normalized, ['1', 'opcion 1', '1 si', 'si 1', '1 si confirmar', 'si confirmar', 'si confirmo', 'confirmar 1'], true)) {
+            return true;
+        }
+
+        return str_starts_with($normalized, '1 ') && $confirmationGiven;
+    }
+
+    private function isConfirmationChoiceNo(string $normalized): bool
+    {
+        $normalized = trim($normalized);
+
+        if (in_array($normalized, ['2', 'opcion 2', '2 no', 'no 2', '2 no corregir', 'no corregir', 'corregir', 'corregir pedido'], true)) {
+            return true;
+        }
+
+        return str_starts_with($normalized, '2 ')
+            || str_starts_with($normalized, 'opcion 2 ')
+            || ChatMessageNormalizer::isNegative($normalized);
     }
 
     private function isGreeting(string $normalized): bool
     {
-        $normalized = trim(preg_replace('/[^a-z0-9 ]+/', ' ', $normalized) ?? $normalized);
-        $normalized = trim(preg_replace('/\s+/', ' ', $normalized) ?? $normalized);
-
-        return in_array($normalized, [
-            'hola', 'holi', 'buenas', 'buen dia', 'buenos dias', 'buenas tardes',
-            'buenas noches', 'saludos', 'hey', 'que tal', 'hola de nuevo', 'hola buenas',
-        ], true);
+        return ChatMessageNormalizer::isGreeting($normalized);
     }
 
     private function isControlReply(string $normalized): bool
     {
-        return in_array(trim($normalized), self::CONTROL_REPLY_KEYWORDS, true);
+        return ChatMessageNormalizer::isControlReply($normalized);
     }
 
     private function isNoMoreItemsReply(string $normalized): bool
     {
-        return in_array(trim($normalized), self::NO_MORE_ITEMS_KEYWORDS, true);
+        return ChatMessageNormalizer::isNoMoreItems($normalized);
     }
 
     private function indicatesPaymentConfirmation(string $message): bool
@@ -6181,23 +6313,7 @@ class WhatsAppConversationManager
 
     private function isConfirmation(string $normalized): bool
     {
-        $normalized = trim($normalized);
-
-        if ($normalized === '') {
-            return false;
-        }
-
-        if (str_contains($normalized, 'no confirmo') || str_contains($normalized, 'aun no') || str_contains($normalized, 'todavia no')) {
-            return false;
-        }
-
-        if (str_contains($normalized, 'confirmo') || str_contains($normalized, 'confirmado') || str_contains($normalized, 'confirmar el pedido') || str_contains($normalized, 'confirmar pedido')) {
-            return true;
-        }
-
-        return in_array($normalized, self::CONFIRMATION_KEYWORDS, true)
-            || str_starts_with($normalized, 'si ')
-            || str_starts_with($normalized, 'dale ');
+        return ChatMessageNormalizer::isAffirmative($normalized);
     }
 
     private function containsAny(string $haystack, array $needles): bool
@@ -6220,6 +6336,63 @@ class WhatsAppConversationManager
         $position = mb_strpos($haystack, $needle);
 
         return $position === false ? null : $position;
+    }
+
+    /**
+     * Busca una frase tolerando errores de ortografía (Levenshtein 1 en
+     * palabras de 4 a 7 letras y 2 desde 8). Devuelve el desplazamiento en
+     * bytes donde empieza la frase encontrada.
+     */
+    private function fuzzyMatchPosition(string $haystack, string $needle): ?int
+    {
+        $needleTokens = preg_split('/\s+/', trim($needle)) ?: [];
+
+        if ($needleTokens === []) {
+            return null;
+        }
+
+        if (preg_match_all('/\S+/u', trim($haystack), $matches, PREG_OFFSET_CAPTURE) === false) {
+            return null;
+        }
+
+        $hayTokens = $matches[0] ?? [];
+        $needleCount = count($needleTokens);
+
+        for ($start = 0; $start <= count($hayTokens) - $needleCount; $start++) {
+            $matched = true;
+
+            for ($offset = 0; $offset < $needleCount; $offset++) {
+                $candidate = (string) $hayTokens[$start + $offset][0];
+                $expected = (string) $needleTokens[$offset];
+
+                if ($candidate === $expected) {
+                    continue;
+                }
+
+                $expectedLength = strlen($expected);
+
+                if ($expectedLength < 4) {
+                    $matched = false;
+
+                    break;
+                }
+
+                $threshold = $expectedLength >= 8 ? 2 : 1;
+
+                if (abs(strlen($candidate) - $expectedLength) > $threshold
+                    || levenshtein($candidate, $expected) > $threshold) {
+                    $matched = false;
+
+                    break;
+                }
+            }
+
+            if ($matched) {
+                return (int) $hayTokens[$start][1];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -6904,11 +7077,7 @@ class WhatsAppConversationManager
 
     private function isFillerWord(string $normalized): bool
     {
-        return in_array(trim($normalized), [
-            'hola', 'buenas', 'buenos dias', 'buenas tardes', 'buenas noches', 'gracias',
-            'ok', 'okay', 'listo', 'dale', 'de una', 'perfecto', 'claro', 'si', 'no',
-            'confirmo', 'confirmar', 'menu', 'carta', 'pedido', 'domicilio', 'delivery',
-        ], true);
+        return ChatMessageNormalizer::isFillerWord($normalized);
     }
 
     /**
@@ -7242,7 +7411,10 @@ class WhatsAppConversationManager
         foreach ([$products, $combos] as $items) {
             foreach ($this->aliases($items) as $itemAliases) {
                 foreach ($itemAliases as $alias) {
-                    if ($alias !== '' && $this->matchPosition($lineNormalized, $alias) !== null) {
+                    if ($alias !== '' && (
+                        $this->matchPosition($lineNormalized, $alias) !== null
+                        || $this->fuzzyMatchPosition($lineNormalized, $alias) !== null
+                    )) {
                         return true;
                     }
                 }
@@ -7254,11 +7426,7 @@ class WhatsAppConversationManager
 
     private function normalize(string $text): string
     {
-        $text = Str::lower(Str::ascii($text));
-        $text = preg_replace('/[¿?¡!.,;:"]+/u', ' ', $text) ?? $text;
-        $text = preg_replace('/\s+/', ' ', $text) ?? $text;
-
-        return trim($text);
+        return ChatMessageNormalizer::normalize($text);
     }
 
     private function money(float $value): float

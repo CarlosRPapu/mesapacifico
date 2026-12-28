@@ -203,6 +203,7 @@ class WhatsAppConversationStore
             'customer_address_auto' => false,
             'recipient_is_other' => false,
             'confirmation_required' => false,
+            'confirmation_choice_required' => false,
             'delivery_latitude' => null,
             'delivery_longitude' => null,
             'delivery_reference' => null,

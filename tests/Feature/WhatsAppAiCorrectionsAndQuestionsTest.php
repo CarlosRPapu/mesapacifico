@@ -1226,4 +1226,119 @@ class WhatsAppAiCorrectionsAndQuestionsTest extends TestCase
         $this->assertStringContainsString('dirección', $reply);
         $this->assertCount(0, $this->draft($restaurant)['items']);
     }
+
+    public function test_repeated_letters_confirm_the_order(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('Quiero 1 pargo frito para domicilio en Centro', 'repeat-confirm-1');
+        $this->send('Calle 123', 'repeat-confirm-2');
+        $this->send('Juan', 'repeat-confirm-3');
+        $this->send('efectivo', 'repeat-confirm-4');
+
+        $this->assertSame(0, Order::count());
+
+        $this->send('Siiii', 'repeat-confirm-5');
+
+        $this->assertSame(1, Order::count());
+    }
+
+    public function test_repeated_letters_no_after_item_keeps_cart_and_advances(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('Quiero 1 pargo frito', 'repeat-no-1');
+        $this->send('Nooo', 'repeat-no-2');
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(1, $draft['items']);
+        $this->assertSame(1, (int) $draft['items'][0]['quantity']);
+        $this->assertSame(0, Order::count());
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertTrue(
+            str_contains($reply, 'domicilio')
+                || str_contains($reply, 'retirar')
+                || str_contains($reply, 'zona')
+                || str_contains($reply, 'dirección'),
+            'Debe avanzar al siguiente paso sin reiniciar el menú: '.$reply
+        );
+    }
+
+    public function test_typo_in_dish_name_adds_the_closest_product(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Encocado de camarón', 42000);
+
+        $this->send('Quiero 1 enfocado de camaron', 'typo-dish-1');
+
+        $draft = $this->draft($restaurant);
+
+        $this->assertCount(1, $draft['items']);
+        $this->assertSame('Encocado de camarón', $draft['items'][0]['name']);
+        $this->assertSame(1, (int) $draft['items'][0]['quantity']);
+    }
+
+    public function test_uncertain_reply_offers_confirm_or_correct_and_option_one_creates_order(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('Quiero 1 pargo frito para domicilio en Centro', 'choice-1-1');
+        $this->send('Calle 123', 'choice-1-2');
+        $this->send('Juan', 'choice-1-3');
+        $this->send('efectivo', 'choice-1-4');
+
+        $this->send('no se', 'choice-1-5');
+
+        $reply = (string) $this->outgoingTexts()->last();
+
+        $this->assertStringContainsString('Sí, confirmar', $reply);
+        $this->assertStringContainsString('No, corregir', $reply);
+        $this->assertTrue((bool) $this->draft($restaurant)['confirmation_choice_required']);
+        $this->assertSame(0, Order::count());
+
+        $this->send('1', 'choice-1-6');
+
+        $this->assertSame(1, Order::count());
+    }
+
+    public function test_uncertain_reply_option_two_does_not_create_order(): void
+    {
+        $this->fakeFallback();
+
+        $restaurant = $this->restaurant();
+        $this->product($restaurant, 'Pargo frito', 32000);
+        $this->zone($restaurant, 'Centro', 25);
+
+        $this->send('Quiero 1 pargo frito para domicilio en Centro', 'choice-2-1');
+        $this->send('Calle 123', 'choice-2-2');
+        $this->send('Juan', 'choice-2-3');
+        $this->send('efectivo', 'choice-2-4');
+        $this->send('no se', 'choice-2-5');
+        $this->send('2', 'choice-2-6');
+
+        $this->assertSame(0, Order::count());
+        $this->assertFalse((bool) $this->draft($restaurant)['confirmation_choice_required']);
+        $this->assertCount(1, $this->draft($restaurant)['items']);
+
+        $reply = strtolower((string) $this->outgoingTexts()->last());
+
+        $this->assertStringContainsString('qué quieres cambiar', $reply);
+    }
 }
