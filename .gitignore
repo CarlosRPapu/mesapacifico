@@ -24,6 +24,7 @@ auth.json
 !/storage/logs/.gitkeep
 # Subidas locales de prueba (se conservan las imágenes demo del seeder)
 /storage/app/public/products/*
+/storage/app/private/payment-proofs/*
 /bootstrap/cache/*.php
 !/bootstrap/cache/.gitkeep
 
